@@ -3,7 +3,7 @@
   "name": "Tadpoles 1",
   "version": "0.1.0",
   "apiVersion": "^2.2.0",
-  "description": "Engraved moving MIDI notes and rolling sheet music.",
+  "description": "Engraved moving MIDI notes and sheet music that advances by page.",
   "author": "Maok",
   "elements": [
     {

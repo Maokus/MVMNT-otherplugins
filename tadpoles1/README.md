@@ -26,9 +26,10 @@ falls back to the demo.
 ## Sheet Music
 
 Add **Sheet Music** (`tadpoles1-sheet-music`) and select a MIDI track. **Number of bars**
-shows the current bar plus the following bars (1–16, default 1), advancing one bar at each boundary.
-With no track selected, the built-in demo loops. Empty or unavailable tracks show empty notation.
+sets the number of bars per page (1–16, default 1). The page advances after its last bar.
+The staff shows no notes when the track is unselected, empty, or unavailable.
 
+**Transpose** shifts written pitches by up to 48 semitones in either direction. It leaves MIDI playback and the selected key signature unchanged.
 Choose a major or minor **Key** and **Clef**: treble, bass, grand, alto, tenor or percussion.
 Grand staff splits at middle C (MIDI 60) and aligns rhythmic columns across both hands.
 Percussion uses unpitched notes on the middle line and omits key signatures.
@@ -36,8 +37,8 @@ The score uses the host tempo conversion and time signature when available. **Us
 signature** can be turned off to enter a meter manually. **Time signature: beats in each bar**
 is the top number, and **Time signature: note value for one beat** is the bottom number with
 named choices such as quarter note (4) and eighth note (8). For 6/8, choose 6 and eighth note.
-These manual values also apply to the demo and when timeline meter is unavailable. The tempo
-control explains that it is used only when timeline tempo is unavailable.
+These manual values also apply when timeline meter is unavailable. If the host supplies neither
+beat conversion nor tempo, the score uses 120 BPM.
 
 **Smallest note value** defaults to sixteenth notes, with 32nd, 64th and 128th choices for faster
 passages. Fast notes have matching rest glyphs, flags and up to five beam levels. Original MIDI
@@ -47,14 +48,14 @@ onset seconds still control reveal timing; written quantization does not delay r
 When enabled, notes appear at their original onset and stay visible until their bar leaves the
 window. Seeking backwards hides future notes again. Staff lines, clefs, meters and rests stay
 visible, and revealing notes does not alter spacing. Notes default to black on a white page.
-Width, height, staff size and colors are editable. Selected bars use a single system
-(or a paired system for grand staff). **Bar widths** defaults to equal widths, keeping barlines
-steady as playback advances. Choose proportional widths to give busy bars more room, or natural
-engraving widths to leave short bars shorter. **When notes need more room** defaults to horizontal
-compression: glyph widths and horizontal spacing compress when necessary while staff size and
-vertical baselines stay fixed. Alternatively shrink the entire score to fit, or expand beyond
-the page width to preserve natural spacing. Very dense bars can become narrow in compression
-mode; expanding can draw beyond the selected page bounds.
+Selected bars use a single system (or a paired system for grand staff). **Sizing mode** defaults to
+**Adaptive width**, which fits the page width and height to the notation in the current window.
+Use **Scale** to resize the page and notation together. The other modes expose **Width**,
+**Height**, and **Staff space**. They can compress horizontally, shrink the score to fit, or
+preserve the engraving size and allow it to extend beyond the page.
+**Bar widths** defaults to equal widths. In Adaptive width the widest bar sets the width for
+all displayed bars. Choose proportional or natural engraving widths to let shorter bars take up
+less space. The notation and background colors are editable in every sizing mode.
 
 Additional Bravura clef, brace, fast flag and rest vector outlines are stored in `src/sheet-glyphs.json`.
 Regenerate them from the shared pinned font with `node scripts/sheet-glyphs.mjs`.

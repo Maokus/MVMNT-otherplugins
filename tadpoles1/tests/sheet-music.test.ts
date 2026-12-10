@@ -9,7 +9,11 @@ vi.mock("@mvmnt-app/plugin-sdk/render", async () => ({
 import { sheetMusic } from "../src/sheet-music";
 import { adaptMidiNotes } from "../src/sheet-model";
 import { staffNote } from "../src/sheet-layout";
-import type { LayoutNode, ScoreLayout } from "@mvmnt-app/engraving";
+import {
+  measureNodes,
+  type LayoutNode,
+  type ScoreLayout,
+} from "@mvmnt-app/engraving";
 import type { RenderObject } from "@mvmnt-app/plugin-sdk/render";
 import type { MidiNoteEvent } from "@mvmnt-app/plugin-sdk/timeline";
 const defaults = Object.fromEntries(
@@ -76,12 +80,16 @@ describe("sheet music", () => {
   it("registers six clefs and both major and minor keys", () => {
     expect(defaults).toMatchObject({
       bars: 1,
+      transpose: 0,
       shortestNote: "16",
       clef: "treble",
+      denseBars: "adaptive",
+      scale: 1,
       showNoteOnPlay: false,
       color: "#000000FF",
       background: "#FFFFFFFF",
     });
+    expect(defaults).not.toHaveProperty("tempo");
     for (const clef of [
       "treble",
       "bass",
@@ -98,8 +106,8 @@ describe("sheet music", () => {
         r,
       );
       expect(objects[0]).toMatchObject({
-        width: 1200,
-        height: 400,
+        width: r.layout!.width,
+        height: r.layout!.height,
         layoutParticipation: "include",
       });
       expect(
@@ -124,38 +132,130 @@ describe("sheet music", () => {
       );
     }
   });
-  it("shows the current bar plus the requested following bars, advancing at a boundary and seeking backwards", () => {
-    const api = timeline(),
-      r = resources();
+  it("shows Scale for adaptive sizing and page dimensions for fixed modes", () => {
+    const properties = sheetMusic.schema.tabs.flatMap((tab) =>
+      tab.groups.flatMap((group) => group.properties),
+    );
+    const property = (key: string) => properties.find((prop) => prop.key === key);
+    expect(property("denseBars")).toMatchObject({ label: "Sizing mode" });
+    expect(property("scale")?.visibleWhen).toEqual([
+      { key: "denseBars", equals: "adaptive" },
+    ]);
+    for (const key of ["width", "height", "staffSize"]) {
+      expect(property(key)?.visibleWhen).toEqual([
+        { key: "denseBars", notEquals: "adaptive" },
+      ]);
+    }
+  });
+  it("fits the current notation in both dimensions and scales the page and ink together", () => {
+    const input = [
+      note(71, 0, 1),
+      ...Array.from({ length: 32 }, (_, i) =>
+        note(i % 2 ? 100 : 35, 2 + i / 16, 2 + (i + 1) / 16),
+      ),
+    ];
+    const context = { timeline: timeline(input) };
+    const settings = { midiTrackId: "track", width: 200, height: 100 };
+    const r = resources();
+    render(0, settings, context, r);
+    const sparse = r.layout!;
+    const objects = render(2, settings, context, r);
+    const dense = r.layout!;
+    expect(dense.width).toBeGreaterThan(sparse.width);
+    expect(dense.height).toBeGreaterThan(sparse.height);
+    expect(objects[0]).toMatchObject({ width: dense.width, height: dense.height });
+    const bounds = measureNodes(dense.nodes);
+    expect(bounds.x).toBeGreaterThan(0);
+    expect(bounds.y).toBeGreaterThan(0);
+    expect(bounds.x + bounds.width).toBeLessThan(dense.width);
+    expect(bounds.y + bounds.height).toBeLessThan(dense.height);
+    expect(
+      flatten(dense.nodes)
+        .filter((node) => node.role === "chord")
+        .every((node) => node.scaleX === 1),
+    ).toBe(true);
+
+    render(2, { ...settings, scale: 2 }, context, r);
+    expect(r.layout!.width).toBeCloseTo(dense.width * 2);
+    expect(r.layout!.height).toBeCloseTo(dense.height * 2);
+    expect(r.layout!.nodes[0].scaleX).toBe(dense.nodes[0].scaleX! * 2);
+  });
+  it("transposes written pitches before the grand-staff split and preserves MIDI onset", () => {
+    const r = resources();
+    const input = [note(59, 0.123, 0.25)];
+    const api = timeline(input);
+    const settings = { midiTrackId: "track", clef: "grand" };
+    const heads = (staff: number) =>
+      flatten(r.layout!.nodes[0].children![staff].children!)
+        .filter((node) => node.note)
+        .map((node) => node.note);
+
+    render(0, settings, { timeline: api }, r);
+    expect(heads(0)).toEqual([]);
+    expect(heads(1)).toMatchObject([{ pitch: { midi: 59 } }]);
+
+    render(0, { ...settings, transpose: 2 }, { timeline: api }, r);
+    expect(heads(0)).toMatchObject([
+      { pitch: { midi: 61 }, startSeconds: 0.123, endSeconds: 0.25 },
+    ]);
+    expect(heads(1)).toEqual([]);
+    expect(input[0].note).toBe(59);
+
+    render(0, { ...settings, transpose: -12 }, { timeline: api }, r);
+    expect(heads(1)).toMatchObject([{ pitch: { midi: 47 } }]);
+  });
+  it("clears previously displayed notes when the MIDI track is deselected", () => {
+    const r = resources();
+    const api = timeline();
+    const context = { timeline: api };
+    render(0, { midiTrackId: "track" }, context, r);
+    expect(flatten(r.layout!.nodes).some((node) => node.note)).toBe(true);
+
+    render(0, {}, context, r);
+    const nodes = flatten(r.layout!.nodes);
+    expect(api.selectNotes).toHaveBeenCalledTimes(1);
+    expect(nodes.some((node) => node.note)).toBe(false);
+    expect(nodes.some((node) => node.role === "staff")).toBe(true);
+  });
+  it("advances in groups of the requested size and restores the page on backward seeks", () => {
+    const api = timeline();
+    const context = { timeline: api };
+    const r = resources();
     const settings = { midiTrackId: "track", bars: 3 };
-    render(1.99, settings, { timeline: api }, r);
+    const barlines = () =>
+      flatten(r.layout!.nodes)
+        .filter((n) => n.role === "barline")
+        .map((n) => n.id);
+    render(0, settings, context, r);
+    const firstPage = r.layout;
+    expect(barlines()).toEqual(["bar:0", "bar:1", "bar:2"]);
+    for (const time of [2, 4, 5.99]) {
+      render(time, settings, context, r);
+      expect(r.layout).toBe(firstPage);
+    }
     expect(api.selectNotes).toHaveBeenLastCalledWith({
       trackIds: ["track"],
       startSeconds: 0,
       endSeconds: 6.0078125,
     });
-    expect(
-      flatten(r.layout!.nodes)
-        .filter((n) => n.role === "barline")
-        .map((n) => n.id),
-    ).toEqual(["bar:0", "bar:1", "bar:2"]);
-    render(2, settings, { timeline: api }, r);
-    expect(
-      flatten(r.layout!.nodes)
-        .filter((n) => n.role === "barline")
-        .map((n) => n.id),
-    ).toEqual(["bar:1", "bar:2", "bar:3"]);
-    render(0, settings, { timeline: api }, r);
-    expect(flatten(r.layout!.nodes).some((n) => n.id === "bar:0")).toBe(true);
+    render(6, settings, context, r);
+    expect(barlines()).toEqual(["bar:3", "bar:4", "bar:5"]);
+    expect(api.selectNotes).toHaveBeenLastCalledWith({
+      trackIds: ["track"],
+      startSeconds: 5.9921875,
+      endSeconds: 12.0078125,
+    });
+    render(4.5, settings, context, r);
+    expect(barlines()).toEqual(["bar:0", "bar:1", "bar:2"]);
   });
   it("reveals notes at exact MIDI onset, retains completed notes, and leaves the full layout fixed", () => {
     const context = { timeline: timeline([note(60, 1.037, 1.5)]) },
       r = resources();
-    const settings = { midiTrackId: "track", showNoteOnPlay: true };
+    const settings = { midiTrackId: "track", bars: 2, showNoteOnPlay: true };
     const before = render(1.036, settings, context, r),
       layout = r.layout;
     const onset = render(1.037, settings, context, r);
-    const after = render(1.9, settings, context, r);
+    const after = render(2.1, settings, context, r);
     expect(visibleInk(before)).toBeLessThan(visibleInk(onset));
     expect(visibleInk(after)).toBe(visibleInk(onset));
     expect(r.layout).toBe(layout);
@@ -166,7 +266,7 @@ describe("sheet music", () => {
     ).toBe(visibleInk(onset));
     expect(render(1.036, settings, context, r)).toEqual(before);
   });
-  it("uses host beat conversion and meter to find the current bar", () => {
+  it("uses host beat conversion and meter to find the current page", () => {
     const api = timeline();
     api.getMetadata = () => ({
       ok: true,
@@ -182,11 +282,27 @@ describe("sheet music", () => {
         value: b < 4 ? b / 2 : 2 + b - 4,
       }),
     };
-    render(4, { midiTrackId: "track", bars: 2 }, { timeline: api, timing });
-    expect(api.selectNotes).toHaveBeenCalledWith({
+    const settings = { midiTrackId: "track", bars: 2 };
+    render(3.99, settings, { timeline: api, timing });
+    expect(api.selectNotes).toHaveBeenLastCalledWith({
+      trackIds: ["track"],
+      startSeconds: 0,
+      endSeconds: 4.015625,
+    });
+    render(4, settings, { timeline: api, timing });
+    expect(api.selectNotes).toHaveBeenLastCalledWith({
       trackIds: ["track"],
       startSeconds: 3.984375,
       endSeconds: 10.015625,
+    });
+  });
+  it("uses 120 BPM when timeline tempo and beat conversion are unavailable", () => {
+    const api = { ...timeline(), getMetadata: () => ({ ok: false }) };
+    render(2, { midiTrackId: "track", tempo: 60 }, { timeline: api });
+    expect(api.selectNotes).toHaveBeenCalledWith({
+      trackIds: ["track"],
+      startSeconds: 1.9921875,
+      endSeconds: 4.0078125,
     });
   });
   it("aligns grand-staff onsets and barlines and spells key signatures", () => {
@@ -243,7 +359,7 @@ describe("sheet music", () => {
   it("preserves ties across a bar-window boundary and suppresses pitched signatures for percussion", () => {
     const r = resources();
     render(
-      2,
+      4,
       { midiTrackId: "track", bars: 2 },
       { timeline: timeline([note(60, 1, 5)]) },
       r,
@@ -268,11 +384,13 @@ describe("sheet music", () => {
     ];
     const r = resources(),
       context = { timeline: timeline(input) };
-    render(0, { midiTrackId: "track" }, context, r);
+    const settings = { midiTrackId: "track", denseBars: "compress" };
+    const compressed = render(0, settings, context, r);
+    expect(compressed[0]).toMatchObject({ width: 1200, height: 400 });
     const firstPage = r.layout!.nodes[0],
       firstSystem = firstPage.children![0];
     const firstBar = firstSystem.children!.find((n) => n.role === "barline")!;
-    render(2, { midiTrackId: "track" }, context, r);
+    render(2, settings, context, r);
     const secondPage = r.layout!.nodes[0],
       secondSystem = secondPage.children![0];
     expect(secondPage.scaleX).toBe(firstPage.scaleX);
@@ -301,18 +419,20 @@ describe("sheet music", () => {
     ];
     const r = resources(),
       context = { timeline: timeline(input) };
-    const settings = { midiTrackId: "track", bars: 2 };
+    const settings = { midiTrackId: "track", bars: 2, denseBars: "compress" };
     render(0, { ...settings, barSizing: "proportional" }, context, r);
     const system = r.layout!.nodes[0].children![0];
     const bars = system.children!.filter((n) => n.role === "barline");
     expect(bars[1].x - bars[0].x).toBeGreaterThan(bars[0].x - 8);
-    render(0, { ...settings, denseBars: "overflow" }, context, r);
+    const overflow = render(0, { ...settings, denseBars: "overflow" }, context, r);
+    expect(overflow[0]).toMatchObject({ width: 1200, height: 400 });
     const normalScale = r.layout!.nodes[0].scaleX!;
     const last = flatten(r.layout!.nodes)
       .filter((n) => n.role === "barline")
       .slice(-1)[0]!;
     expect(last.x * normalScale).toBeGreaterThan(1200);
-    render(0, { ...settings, denseBars: "shrink" }, context, r);
+    const shrink = render(0, { ...settings, denseBars: "shrink" }, context, r);
+    expect(shrink[0]).toMatchObject({ width: 1200, height: 400 });
     expect(r.layout!.nodes[0].scaleX).toBeLessThan(normalScale);
     const shrinkLast = flatten(r.layout!.nodes)
       .filter((n) => n.role === "barline")
@@ -359,6 +479,42 @@ describe("sheet music", () => {
       render(0, { midiTrackId: "track" }, { timeline: timeline(input) }, r);
       const beams = flatten(r.layout!.nodes).filter((n) => n.role === "beam");
       expect(beams).toHaveLength(3 * (Math.log2(denominator) - 2));
+    }
+  });
+  it("keeps widely voiced chords attached to their stems, including when a beam changes the stem direction", () => {
+    const isolated = [60, 83, 84].map((pitch) => note(pitch, 0, 0.5));
+    const beamed = [
+      ...[48, 59, 60].map((pitch) => note(pitch, 0, 0.125)),
+      note(84, 0.125, 0.25),
+      note(86, 0.25, 0.375),
+      note(84, 0.375, 0.5),
+    ];
+    for (const input of [isolated, beamed]) {
+      const r = resources();
+      render(
+        0,
+        { midiTrackId: "track", denseBars: "compress", width: 2400 },
+        { timeline: timeline(input) },
+        r,
+      );
+      const nodes = flatten(r.layout!.nodes);
+      const chord = nodes.find((node) => node.role === "chord")!;
+      expect(chord.metadata?.stemUp).toBe(false);
+      expect(nodes.some((node) => node.role === "beam")).toBe(input === beamed);
+      const stem = chord.children!.find((node) => node.role === "stem")!;
+      const heads = chord.children!.filter((node) => node.note);
+      expect(heads).toHaveLength(3);
+      for (const head of heads) {
+        const glyph = head.children!.find((node) => node.role === "notehead")!;
+        const left = head.x + glyph.x + glyph.bounds.x;
+        const right = left + glyph.bounds.width;
+        expect(stem.x + stem.line!.width / 2).toBeGreaterThan(left);
+        expect(stem.x - stem.line!.width / 2).toBeLessThan(right);
+      }
+      expect(stem.y).toBeCloseTo(
+        heads[2].y + heads[2].children![0].anchors.stemDownNW.y,
+      );
+      expect(stem.y + stem.line!.y).toBeGreaterThan(heads[0].y);
     }
   });
   it("uses fast rest and flag glyphs and supports a coarser notation grid", () => {
@@ -409,7 +565,14 @@ it("renders a preview of all six clefs", async () => {
       ctx.translate(0, index * 300);
       for (const object of render(
         0,
-        { clef, height: 300, bars: 3, midiTrackId: "track", key: "major:-2" },
+        {
+          clef,
+          denseBars: "compress",
+          height: 300,
+          bars: 3,
+          midiTrackId: "track",
+          key: "major:-2",
+        },
         { timeline: timeline() },
       ))
         (

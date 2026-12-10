@@ -13,11 +13,21 @@ import {
 } from "@mvmnt-app/engraving";
 import type { ScoreEvent } from "@mvmnt-app/engraving";
 import type { SheetScore, SheetEvent } from "./sheet-model";
-import { beamGroups } from "./sheet-beams";
+import { beamRuns, beamStemUp, buildBeams, type BeamItem } from "./sheet-beams";
 import extraGlyphs from "./sheet-glyphs.json";
 
 export type SheetClef =
   "treble" | "bass" | "grand" | "alto" | "tenor" | "percussion";
+export type SheetSizing =
+  | { mode: "adaptive"; scale: number }
+  | {
+      mode: "compress" | "shrink" | "overflow";
+      width: number;
+      height: number;
+      staffSize: number;
+    };
+
+export const defaultStaffSize = 18;
 export const sheetGlyphs = new GlyphRegistry();
 for (const [name, glyph] of Object.entries(extraGlyphs))
   sheetGlyphs.register(name, glyph as Glyph);
@@ -42,16 +52,61 @@ export function staffNote(note: ScoreNote, clef: SheetClef): ScoreNote {
   };
 }
 
+function buildSheetChord(
+  event: SheetEvent,
+  clef: SheetClef,
+  stemUp?: boolean,
+): LayoutNode {
+  const node = buildChord(
+    {
+      ...event,
+      duration: {
+        ...event.duration,
+        denominator: Math.min(16, event.duration.denominator),
+      },
+    } as ScoreEvent,
+    clef === "bass" ? "bass" : "treble",
+    sheetGlyphs,
+    stemUp,
+  );
+  if (event.duration.denominator > 16) {
+    const suffix =
+      event.duration.denominator === 32
+        ? "32nd"
+        : event.duration.denominator === 64
+          ? "64th"
+          : "128th";
+    for (const part of node.children ?? []) {
+      if (part.role === "flag" || part.role === "rest") {
+        const name =
+          part.role === "rest"
+            ? `rest${suffix}`
+            : `flag${suffix}${node.metadata?.stemUp ? "Up" : "Down"}`;
+        Object.assign(
+          part,
+          glyphNode(
+            part.id,
+            name,
+            part.x,
+            part.y,
+            part.role,
+            sheetGlyphs,
+          ),
+        );
+      }
+    }
+    node.bounds = measureNodes(node.children ?? []);
+  }
+  return node;
+}
+
 export function sheetLayout(
   score: SheetScore,
   options: {
     clef: SheetClef;
-    width: number;
-    height: number;
-    staffSize: number;
+    sizing: SheetSizing;
     staffScores?: SheetScore[];
     barSizing?: "equal" | "proportional" | "natural";
-    denseBars?: "compress" | "shrink" | "overflow";
   },
 ): ScoreLayout {
   const clefs: SheetClef[] =
@@ -70,17 +125,14 @@ export function sheetLayout(
       : (score.keySignature ?? { fifths: 0 });
   const keyWidth = Math.abs(key.fifths) * 0.95;
   const headerWidth = 8 + keyWidth;
-  const stableScale = Math.min(
-    options.staffSize,
-    options.height / (options.clef === "grand" ? 30 : 18),
-    options.width / (headerWidth + 6 + score.measures.length * 4),
-  );
-  const available = Math.max(4, options.width / stableScale - headerWidth - 6);
   const bars: {
     start: number;
     end: number;
-    groups: { event: SheetEvent; node: LayoutNode }[][];
+    groups: BeamItem[][];
+    runs: BeamItem[][][];
   }[] = [];
+  const beatGroups =
+    score.beatGroups ?? Array(score.numerator).fill(4 / score.denominator);
   let x = headerWidth;
   for (const measure of score.measures) {
     const barStart = x;
@@ -99,50 +151,28 @@ export function sheetLayout(
           ...event,
           notes: notes.map((n) => staffNote(n, clef)),
         };
-        const node = buildChord(
-          {
-            ...mapped,
-            duration: {
-              ...mapped.duration,
-              denominator: Math.min(16, mapped.duration.denominator),
-            },
-          } as ScoreEvent,
-          clef === "bass" ? "bass" : "treble",
-          sheetGlyphs,
-        );
-        if (mapped.duration.denominator > 16) {
-          const suffix =
-            mapped.duration.denominator === 32
-              ? "32nd"
-              : mapped.duration.denominator === 64
-                ? "64th"
-                : "128th";
-          for (const part of node.children ?? []) {
-            if (part.role === "flag" || part.role === "rest") {
-              const name =
-                part.role === "rest"
-                  ? `rest${suffix}`
-                  : `flag${suffix}${node.metadata?.stemUp ? "Up" : "Down"}`;
-              Object.assign(
-                part,
-                glyphNode(
-                  part.id,
-                  name,
-                  part.x,
-                  part.y,
-                  part.role,
-                  sheetGlyphs,
-                ),
-              );
-            }
-          }
-          node.bounds = measureNodes(node.children ?? []);
-        }
+        const node = buildSheetChord(mapped, clef);
         // An event on the other grand-staff hand is a spacing placeholder, not a rest.
         if (event.notes.length && !notes.length) node.opacity = 0;
         return { event: mapped, node };
       }),
     );
+    const runs = groups.map((items, staff) => {
+      const runs = beamRuns(
+        items,
+        beatGroups,
+        measure.index * score.beatsPerMeasure,
+      );
+      for (const run of runs) {
+        const stemUp = beamStemUp(run);
+        for (const item of run) {
+          // Displaced noteheads depend on the final stem direction.
+          if (item.node.metadata?.stemUp !== stemUp)
+            item.node = buildSheetChord(item.event, clefs[staff], stemUp);
+        }
+      }
+      return runs;
+    });
     const beats = [
       ...new Set(groups.flatMap((items) => items.map((g) => g.event.beat))),
     ].sort((a, b) => a - b);
@@ -177,12 +207,24 @@ export function sheetLayout(
       const next = beats[i + 1] ?? (measure.index + 1) * score.beatsPerMeasure;
       x += Math.max(right + 1.5, (next - beats[i]) * 3);
     }
-    bars.push({ start: barStart, end: x + 1, groups });
+    bars.push({ start: barStart, end: x + 1, groups, runs });
     x += 1;
   }
   const sizing = options.barSizing ?? "equal";
-  const fitting = options.denseBars ?? "compress";
+  const pageSizing = options.sizing;
+  const stableScale =
+    pageSizing.mode === "adaptive"
+      ? defaultStaffSize * pageSizing.scale
+      : Math.min(
+          pageSizing.staffSize,
+          pageSizing.height / (options.clef === "grand" ? 30 : 18),
+          pageSizing.width / (headerWidth + 6 + score.measures.length * 4),
+        );
   const naturalWidth = x - headerWidth;
+  const available =
+    pageSizing.mode === "adaptive"
+      ? naturalWidth
+      : Math.max(4, pageSizing.width / stableScale - headerWidth - 6);
   let cursor = headerWidth;
   const widest = Math.max(...bars.map((bar) => bar.end - bar.start));
   bars.forEach((bar, index) => {
@@ -193,11 +235,11 @@ export function sheetLayout(
         : sizing === "proportional"
           ? (available * natural) / naturalWidth
           : natural *
-            (fitting === "compress"
+            (pageSizing.mode === "compress"
               ? Math.min(1, available / naturalWidth)
               : 1);
     const width =
-      fitting === "compress"
+      pageSizing.mode === "compress"
         ? share
         : Math.max(sizing === "equal" ? widest : natural, share);
     // Keep margins intact; compress glyph widths only when collision-free natural spacing will not fit.
@@ -208,14 +250,7 @@ export function sheetLayout(
         node.scaleX = Math.min(1, factor);
         node.scaleY = 1;
       }
-      staves[staff].push(
-        ...beamGroups(
-          items,
-          score.beatGroups ??
-            Array(score.numerator).fill(4 / score.denominator),
-          score.measures[index].index * score.beatsPerMeasure,
-        ),
-      );
+      staves[staff].push(...buildBeams(bar.runs[staff]));
       staves[staff].push({
         id: `bar:${score.measures[index].index}`,
         role: "barline",
@@ -363,10 +398,22 @@ export function sheetLayout(
     nodes.push(brace);
   }
   const page = groupNode("page", "page", nodes);
+  if (pageSizing.mode === "adaptive") {
+    const padding = 2;
+    const bounds = page.bounds;
+    page.scaleX = page.scaleY = stableScale;
+    page.x = (padding - bounds.x) * stableScale;
+    page.y = (padding - bounds.y) * stableScale;
+    return {
+      nodes: [page],
+      width: (bounds.width + 2 * padding) * stableScale,
+      height: (bounds.height + 2 * padding) * stableScale,
+    };
+  }
   const scale =
-    fitting === "shrink"
-      ? Math.min(stableScale, options.width / (x + 6))
+    pageSizing.mode === "shrink"
+      ? Math.min(stableScale, pageSizing.width / (x + 6))
       : stableScale;
   page.scaleX = page.scaleY = scale;
-  return { nodes: [page], width: options.width, height: options.height };
+  return { nodes: [page], width: pageSizing.width, height: pageSizing.height };
 }

@@ -256,6 +256,7 @@ export function buildChord(
   event: ScoreEvent,
   clef: Clef,
   registry: GlyphRegistry = defaultGlyphs,
+  stemUp?: boolean,
 ): LayoutNode {
   if (!event.notes.length) {
     const names: Record<number, string> = {
@@ -290,18 +291,26 @@ export function buildChord(
   }
   const ordered = [...event.notes].sort((a, b) => a.pitch.midi - b.pitch.midi);
   const positions = ordered.map((n) => staffPosition(n.pitch, clef));
-  const up = (positions[0] + positions[positions.length - 1]) / 2 < 4;
+  const up = stemUp ?? (positions[0] + positions[positions.length - 1]) / 2 < 4;
   const tipY = up
     ? 4 - positions[positions.length - 1] / 2 - 3.5
     : 4 - positions[0] / 2 + 3.5;
-  let previous = -Infinity,
-    displaced = false,
-    acc = 0;
+  // Alternate close noteheads starting at the end where the stem attaches.
+  const displacedHeads = new Set<number>();
+  const order = up ? positions.keys() : [...positions.keys()].reverse();
+  let previous: number | undefined;
+  for (const index of order) {
+    if (
+      previous !== undefined &&
+      Math.abs(positions[index] - positions[previous]) <= 1 &&
+      !displacedHeads.has(previous)
+    )
+      displacedHeads.add(index);
+    previous = index;
+  }
   const accidentalColumns: { min: number; max: number }[][] = [];
-  const notes = ordered.map((note) => {
-    const position = staffPosition(note.pitch, clef);
-    displaced = position - previous <= 1 ? !displaced : false;
-    previous = position;
+  const notes = ordered.map((note, index) => {
+    const position = positions[index];
     let column = 0;
     if (note.accidental !== undefined) {
       const glyph = registry.get(
@@ -321,7 +330,7 @@ export function buildChord(
         column++;
       (accidentalColumns[column] ??= []).push({ min, max });
     }
-    const offset = displaced ? (up ? 1.15 : -1.15) : 0;
+    const offset = displacedHeads.has(index) ? (up ? 1.15 : -1.15) : 0;
     const built = buildNote(
       note,
       event,
