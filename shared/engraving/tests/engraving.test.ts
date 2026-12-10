@@ -1,11 +1,11 @@
 import { expect, it, vi } from "vitest";
 vi.mock("@mvmnt-app/plugin-sdk/render", async () => ({
-  ...(await import("../../../MVMNT/src/core/render/render-objects/bezier")),
-  ...(await import("../../../MVMNT/src/core/render/render-objects/empty")),
-  ...(await import("../../../MVMNT/src/core/render/render-objects/line")),
-  ...(await import("../../../MVMNT/src/core/render/render-objects/rectangle")),
-  ...(await import("../../../MVMNT/src/core/render/render-objects/text")),
-  ...(await import("../../../MVMNT/src/core/render/render-objects/clip-layer")),
+  ...(await import("../../../../MVMNT/src/core/render/render-objects/bezier")),
+  ...(await import("../../../../MVMNT/src/core/render/render-objects/empty")),
+  ...(await import("../../../../MVMNT/src/core/render/render-objects/line")),
+  ...(await import("../../../../MVMNT/src/core/render/render-objects/rectangle")),
+  ...(await import("../../../../MVMNT/src/core/render/render-objects/text")),
+  ...(await import("../../../../MVMNT/src/core/render/render-objects/clip-layer")),
 }));
 import {
   adaptMidiNotes,
@@ -33,7 +33,7 @@ import {
   projectPoint,
   type Camera,
   type LayoutNode,
-} from "../src/notation";
+} from "../src/index";
 const n = (pitch: number, start: number, end: number, channel = 0) => ({
   trackId: "track",
   channel,

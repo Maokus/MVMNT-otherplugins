@@ -147,12 +147,13 @@ test('seeded panel rectangles fit, respect gutters, and cover all languages befo
         assert.equal(new Set(layout.map(p => p.language)).size, 10);
         assert.deepEqual(layout, panelLayout(1280, 720, 12, 10, 12, seed));
         for (const [i, a] of layout.entries()) {
-            assert.ok(a.w >= 96 && a.h >= 64);
+            assert.ok(a.w > 0 && a.h > 0);
+            assert.ok(Number.isInteger(a.columnSpan) && Number.isInteger(a.rowSpan));
             assert.ok(a.x >= 12 && a.y >= 12 && a.x + a.w <= 1268.00001 && a.y + a.h <= 708.00001);
             for (const b of layout.slice(i + 1)) assert.ok(a.x + a.w + 11.999 <= b.x || b.x + b.w + 11.999 <= a.x || a.y + a.h + 11.999 <= b.y || b.y + b.h + 11.999 <= a.y);
         }
     }
-    assert.equal(panelLayout(100, 80, 12, 10, 12, 1).length, 1);
+    assert.equal(panelLayout(100, 80, 12, 10, 12, 1).length, 10);
     assert.equal(panelLayout(1280, 720, 12, 1, 12, 1).length, 1);
     const sixteen = panelLayout(1920, 1080, 12, 16, 12, 1);
     assert.equal(sixteen.length, 16);

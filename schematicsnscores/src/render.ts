@@ -2,6 +2,9 @@ import { Arc, ClipLayer, EmptyRenderObject, Line, Poly, Rectangle, Text, type Re
 import { activity, clamp, hash, MAX_PRIMITIVES, sample, type Page, type Settings } from './model';
 import { shapeBounds } from './bounds';
 import { transitionFrame, type Lifecycle } from './phrases';
+import { trim, trimRange } from './paths';
+export { trim, trimRange } from './paths';
+import { motionFrame, motionOverlay, warpShape } from './motion';
 import type { Drawing, MarkGroup, Point, Shape } from './geometry';
 
 const exclude = <T extends RenderObject>(object: T) => object.setLayoutParticipation('exclude');
@@ -15,10 +18,12 @@ export function groupFrame(g: MarkGroup, page: Page, s: Settings, seconds: numbe
             pulse = strength; latest = n.start;
             progress = clamp((seconds - n.start) / Math.max(.05, n.end - n.start), 0, 1);
         }
-        if (g.motion === 'spin') rotation = Math.max(rotation, clamp(seconds - n.start, 0, n.end - n.start) * (.4 + n.velocity) * s.motion);
+        if (g.motion === 'spin' && s.motionStyle === 'character') {
+            const angle = clamp(seconds - n.start, 0, n.end - n.start) * (.4 + n.velocity) * s.motion * s.motionSpeed;
+            if (Math.abs(angle) > Math.abs(rotation)) rotation = angle;
+        }
     }
-    const drift = g.motion === 'float' || g.motion === 'trace' ? Math.sin(seconds * .65 + g.phase) * s.motion * (.2 + pulse * .8) : 0;
-    return { pulse, rotation, progress, dx: drift * .25, dy: drift };
+    return { pulse, rotation, progress };
 }
 
 function shapeObject(shape: Shape, color: string, s: Settings, pivot: Point): RenderObject {
@@ -27,34 +32,13 @@ function shapeObject(shape: Shape, color: string, s: Settings, pivot: Point): Re
     switch (shape.kind) {
         case 'line': obj = new Line(shape.a[0] - px, shape.a[1] - py, shape.b[0] - px, shape.b[1] - py, { color, lineWidth: weight, lineDash: shape.dash, lineCap: 'round' }); break;
         case 'poly': obj = new Poly(shape.points.map(([x, y]) => [x - px, y - py]), { fillColor: shape.fill ? color : null, strokeColor: shape.fill ? null : color, strokeWidth: shape.fill ? 0 : weight }).setClosed(shape.closed).setLineJoin('round').setLineCap('round'); break;
-        case 'circle': obj = new Arc(shape.center[0] - px, shape.center[1] - py, shape.radius, { startAngle: 0, endAngle: Math.PI * 2, fillColor: shape.fill ? color : null, strokeColor: shape.fill ? null : color, strokeWidth: shape.fill ? 0 : weight }); break;
+        case 'circle': obj = new Arc(shape.center[0] - px, shape.center[1] - py, shape.radius, { startAngle: shape.startAngle ?? 0, endAngle: shape.endAngle ?? Math.PI * 2, fillColor: shape.fill ? color : null, strokeColor: shape.fill ? null : color, strokeWidth: shape.fill ? 0 : weight }); break;
         case 'rect': obj = new Rectangle(shape.x - px, shape.y - py, shape.w, shape.h, { fillColor: shape.fill ? color : null, strokeColor: shape.fill ? null : color, strokeWidth: shape.fill ? 0 : weight }); break;
         case 'text': obj = new Text(shape.x - px, shape.y - py, shape.text, `${shape.italic ? 'italic ' : ''}${shape.size}px ${shape.italic ? 'serif' : 'monospace'}`, { color, baseline: 'alphabetic' }); break;
     }
     obj.opacity = shape.opacity ?? 1;
     return exclude(obj);
 }
-
-/** Arc-length trimming avoids trace speed changing with the number of samples. */
-export function trimRange(points: Point[], start: number, end: number): Point[] {
-    if (points.length < 2) return points;
-    const lengths = points.slice(1).map((b, i) => Math.hypot(b[0] - points[i][0], b[1] - points[i][1]));
-    const total = lengths.reduce((a, b) => a + b, 0), from = total * clamp(start, 0, 1), to = total * clamp(end, 0, 1);
-    const output: Point[] = [];
-    let distance = 0;
-    for (let i = 0; i < lengths.length; i++) {
-        const length = lengths[i], a = points[i], b = points[i + 1];
-        if (length > 0 && distance + length >= from && distance <= to) {
-            const t0 = clamp((from - distance) / length, 0, 1), t1 = clamp((to - distance) / length, 0, 1);
-            if (!output.length) output.push([a[0] + (b[0] - a[0]) * t0, a[1] + (b[1] - a[1]) * t0]);
-            output.push([a[0] + (b[0] - a[0]) * t1, a[1] + (b[1] - a[1]) * t1]);
-        }
-        distance += length;
-        if (distance >= to) break;
-    }
-    return output.length ? output : [points[0], points[0]];
-}
-export const trim = (points: Point[], progress: number) => trimRange(points, 0, progress);
 
 /** Localized accents are authored by the vocabulary, never applied to the whole group. */
 export function accentShapes(shape: Shape, strength: number, progress: number, scale: number): Shape[] {
@@ -95,7 +79,7 @@ function animatedObject(shape: Shape, color: string, s: Settings, pivot: Point, 
         }
         if (shape.kind === 'circle') {
             const arc = shapeObject(shape, color, s, [cx, cy]) as Arc;
-            arc.endAngle = Math.PI * 2 * visibility;
+            arc.endAngle = arc.startAngle + ((shape.endAngle ?? Math.PI * 2) - (shape.startAngle ?? 0)) * visibility;
             wrapper.addChild(arc); return wrapper;
         }
         let points: Point[];
@@ -135,16 +119,22 @@ function renderLayer(layer: RenderLayer, s: Settings, seconds: number, budget: n
     let overlayBudget = Math.max(0, budget - chosen.length), id = 0;
     drawing.groups.forEach(g => {
         const f = groupFrame(g, page, s, seconds);
-        const group = exclude(new EmptyRenderObject(g.pivot[0] + f.dx, g.pivot[1] + f.dy));
+        const motion = motionFrame(drawing.language, g, s, seconds, f.pulse, f.progress);
+        const group = exclude(new EmptyRenderObject(g.pivot[0] + motion.dx, g.pivot[1] + motion.dy));
         group.rotation = f.rotation;
-        g.shapes.forEach(shape => {
+        const cx = motion.center[0] - g.pivot[0], cy = motion.center[1] - g.pivot[1];
+        const cos = Math.cos(motion.rotation), sin = Math.sin(motion.rotation);
+        const content = exclude(new EmptyRenderObject(cx - (cos * motion.scaleX * cx - sin * motion.scaleY * cy), cy - (sin * motion.scaleX * cx + cos * motion.scaleY * cy)));
+        content.rotation = motion.rotation; content.scaleX = motion.scaleX; content.scaleY = motion.scaleY;
+        g.shapes.forEach(original => {
+            const shape = warpShape(original, motion, s, seconds);
             const candidate = selected.get(id++);
             if (!candidate) return;
             const t = transitionFrame(lifecycle, candidate.rank, s, seconds);
             if (t.visibility <= 0) return;
             // Annotation/accent roles use ink too. Spot color is reserved for small live overlays.
             const color = shape.role === 'guide' ? s.guide : s.ink;
-            group.addChild(animatedObject(shape, color, s, g.pivot, t.visibility, t.shift));
+            content.addChild(animatedObject(shape, color, s, g.pivot, t.visibility, t.shift));
             const strength = s.accentMode === 'none' ? 0 : f.pulse * s.accentStrength;
             for (const accent of accentShapes(shape, strength, f.progress, s.scale)) {
                 if (overlayBudget <= 0) break;
@@ -152,11 +142,16 @@ function renderLayer(layer: RenderLayer, s: Settings, seconds: number, budget: n
                 const inkAlpha = parseInt(s.ink.slice(7) || 'FF', 16) / 255;
                 const spotAlpha = parseInt(s.accent.slice(7) || 'FF', 16) / 255;
                 const accentColor = s.accentMode === 'spot' ? s.accent.slice(0, 7) + Math.round(inkAlpha * spotAlpha * 255).toString(16).padStart(2, '0') : s.ink;
-                group.addChild(animatedObject(accent, accentColor, s, g.pivot, t.visibility, t.shift));
+                content.addChild(animatedObject(accent, accentColor, s, g.pivot, t.visibility, t.shift));
+                overlayBudget--;
+            }
+            if (overlayBudget > 0) for (const mark of motionOverlay(shape, motion, s, seconds, drawing.width)) {
+                if (overlayBudget <= 0) break;
+                content.addChild(animatedObject(mark, color, s, g.pivot, t.visibility, t.shift));
                 overlayBudget--;
             }
         });
-        if (group.children.length) root.addChild(group);
+        if (content.children.length) { group.addChild(content); root.addChild(group); }
     });
     return root;
 }

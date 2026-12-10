@@ -11,7 +11,7 @@ import {
   type ScoreEvent,
   type Clef,
   type Spelling,
-} from "./notation";
+} from "@mvmnt-app/engraving";
 import { exampleNotes } from "./example";
 import {
   select,

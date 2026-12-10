@@ -14,7 +14,7 @@ import workshop from "../src/note-workshop";
 import study from "../src/layout-study";
 import orbit from "../src/notation-orbit";
 import { exampleNotes } from "../src/example";
-import { NotationRenderer } from "../src/notation";
+import { NotationRenderer } from "@mvmnt-app/engraving";
 const definitions = [score, atlas, workshop, study, orbit];
 const timeline = {
   getMetadata: () => ({

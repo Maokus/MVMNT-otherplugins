@@ -6,7 +6,7 @@ import {
   type SchematicStructure,
   type StructureOptions,
   type SchematicSource,
-} from "./notation/schematic";
+} from "@mvmnt-app/engraving/schematic";
 import {
   sdkTimeMap,
   constantTimeMap,
@@ -14,7 +14,7 @@ import {
   projectScene,
   keyName,
   type TimeMap,
-} from "./notation";
+} from "@mvmnt-app/engraving";
 import { schematicDemo } from "./schematic-demo";
 import { select, when, frame, label, inspectionProperties } from "./controls";
 export interface SchematicResources {

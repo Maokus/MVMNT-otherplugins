@@ -7,7 +7,7 @@ export interface Style { role?: Role; opacity?: number; weight?: number; fill?: 
 export type Shape = Style & (
     { kind: 'line'; a: Point; b: Point } |
     { kind: 'poly'; points: Point[]; closed: boolean } |
-    { kind: 'circle'; center: Point; radius: number } |
+    { kind: 'circle'; center: Point; radius: number; startAngle?: number; endAngle?: number } |
     { kind: 'rect'; x: number; y: number; w: number; h: number } |
     { kind: 'text'; x: number; y: number; text: string; size: number; italic?: boolean }
 );
@@ -15,7 +15,7 @@ export interface MarkGroup {
     owners: number[]; shapes: Shape[]; phase: number;
     motion: 'float' | 'spin' | 'trace' | 'none'; pivot: Point;
 }
-export interface Drawing { groups: MarkGroup[]; width: number; height: number; count: number }
+export interface Drawing { language?: Language; groups: MarkGroup[]; width: number; height: number; count: number }
 
 class Pen {
     readonly groups: MarkGroup[] = [];
@@ -31,8 +31,8 @@ class Pen {
     }
     line(g: MarkGroup, a: Point, b: Point, style: Style = {}) { this.add(g, { kind: 'line', a, b, ...style }); }
     poly(g: MarkGroup, points: Point[], closed = false, style: Style = {}) { this.add(g, { kind: 'poly', points, closed, ...style }); }
-    circle(g: MarkGroup, center: Point, radius: number, style: Style = {}) { this.add(g, { kind: 'circle', center, radius: Math.max(.1, radius), ...style }); }
-    rect(g: MarkGroup, x: number, y: number, w: number, h: number, style: Style = {}) { this.add(g, { kind: 'rect', x, y, w: Math.max(.1, w), h: Math.max(.1, h), ...style }); }
+    circle(g: MarkGroup, center: Point, radius: number, style: Style = {}) { this.add(g, { kind: 'circle', center, radius: Math.max(0, radius), ...style }); }
+    rect(g: MarkGroup, x: number, y: number, w: number, h: number, style: Style = {}) { this.add(g, { kind: 'rect', x, y, w: Math.max(0, w), h: Math.max(0, h), ...style }); }
     text(g: MarkGroup, x: number, y: number, text: string, size: number, style: Style = {}) { this.add(g, { kind: 'text', x, y, text, size, ...style }); }
     arrow(g: MarkGroup, a: Point, b: Point, style: Style = {}) {
         this.line(g, a, b, style);
@@ -46,7 +46,7 @@ export function generate(language: Language, page: Page, s: Settings): Drawing {
     const p = new Pen();
     // Draw in horizontal logical coordinates; rotate the whole panel for vertical use.
     const width = s.vertical ? s.height : s.width, height = s.vertical ? s.width : s.height;
-    const pad = s.padding, w = Math.max(1, width - pad * 2), h = Math.max(1, height - pad * 2);
+    const pad = s.padding, w = Math.max(Number.EPSILON, width - pad * 2), h = Math.max(Number.EPSILON, height - pad * 2);
     const rand = random(hash(`${language}:${s.seed}:${page.index}`));
     const between = (a: number, b: number) => a + rand() * (b - a);
     const x = (n: Note) => pad + n.x * w;
@@ -104,9 +104,9 @@ export function generate(language: Language, page: Page, s: Settings): Drawing {
                 const top = low - band / 2, bottom = high + band / 2;
                 if (rand() < .45) p.rect(g, xx, top, Math.max(3, ex - xx), bottom - top, { fill: true, opacity: .25 + velocity * .4 });
                 else p.poly(g, [[xx, top], [ex, (top + bottom) / 2 - 1], [ex, (top + bottom) / 2 + 1], [xx, bottom]], true, { fill: true, opacity: .7 });
-                const spacing = Math.max(1, s.hatchSpacing / (.5 + s.density));
-                // Local cap ensures one very long band cannot consume the whole page budget.
-                const count = Math.min(160, Math.ceil((ex - xx) / spacing));
+                const spacing = Math.max(Number.EPSILON, s.hatchSpacing / (.5 + s.density));
+                // Drawing work follows the resource budget, without imposing a stylistic hatch-spacing floor.
+                const count = Math.min(MAX_PRIMITIVES - p.count, Math.ceil((ex - xx) / spacing));
                 for (let i = 0; i <= count; i++) {
                     const hx = xx + i / Math.max(1, count) * (ex - xx);
                     p.line(g, [hx, top], [hx + 1.5 * scale, bottom], { weight: .55, opacity: .45 + velocity * .4 });
@@ -129,18 +129,19 @@ export function generate(language: Language, page: Page, s: Settings): Drawing {
             break;
         }
         case 'notation': {
-            const staffH = h / s.staffCount;
+            const staffCount = Math.min(s.staffCount, Math.floor(MAX_PRIMITIVES / 5));
+            const staffH = h / staffCount;
             const gap = Math.min(7 * scale * s.noteScale, staffH / 10);
             // Structural staff lines remain useful even on a silent page.
-            if (notes.length || s.guides) for (let staff = 0; staff < s.staffCount; staff++) {
+            if (notes.length || s.guides) for (let staff = 0; staff < staffCount; staff++) {
                 const center = pad + staffH * (staff + .5);
                 for (let line = -2; line <= 2; line++) p.line(guide, [pad, center + line * gap], [pad + w, center + line * gap], { role: s.guides ? 'guide' : 'ink', opacity: .35, weight: .55 });
             }
             const diatonic = [0, 0, 1, 1, 2, 3, 3, 4, 4, 5, 5, 6];
             let previousEnd = 0;
             for (const { note: n, index } of notes) {
-                const staff = Math.min(s.staffCount - 1, Math.floor(n.x * s.staffCount));
-                const xx = pad + (n.x * s.staffCount - staff) * w;
+                const staff = Math.min(staffCount - 1, Math.floor(n.x * staffCount));
+                const xx = pad + (n.x * staffCount - staff) * w;
                 const center = pad + staffH * (staff + .5);
                 const step = Math.floor(n.pitch / 12) * 7 + diatonic[Math.round(n.pitch) % 12] - 41; // B4 is the middle staff line.
                 const yy = center - clamp(step, -12, 12) * gap / 2;
@@ -238,8 +239,9 @@ export function generate(language: Language, page: Page, s: Settings): Drawing {
                     prev.indices.push(index); prev.extent = Math.max(prev.extent, endX(n));
                 } else anchors.push({ xx: x(n), yy: y(n), indices: [index], extent: endX(n), velocity: n.velocity });
             }
-            for (let layer = 0; layer < s.contourCount; layer++) {
-                const offset = (layer - (s.contourCount - 1) / 2) * s.spread * scale;
+            const contourCount = Math.min(s.contourCount, Math.floor(MAX_PRIMITIVES / Math.max(1, anchors.length)));
+            for (let layer = 0; layer < contourCount; layer++) {
+                const offset = (layer - (contourCount - 1) / 2) * s.spread * scale;
                 for (let i = 0; i < anchors.length; i++) {
                     const a = anchors[i], b = anchors[i + 1];
                     const toX = b ? b.xx : a.extent;
@@ -251,7 +253,7 @@ export function generate(language: Language, page: Page, s: Settings): Drawing {
                         const t = k / 19, transition = clamp((t - hold) / (1 - hold), 0, 1);
                         const ease = transition * transition * (3 - 2 * transition);
                         return [a.xx + (toX - a.xx) * t, a.yy + (toY - a.yy) * ease + offset + Math.sin(t * Math.PI) * bend];
-                    }), false, { weight: layer === Math.floor(s.contourCount / 2) ? 1.2 : .55, opacity: .35 + a.velocity * .55 });
+                    }), false, { weight: layer === Math.floor(contourCount / 2) ? 1.2 : .55, opacity: .35 + a.velocity * .55 });
                 }
             }
             break;
@@ -303,16 +305,17 @@ export function generate(language: Language, page: Page, s: Settings): Drawing {
             break;
         }
         case 'matrix': {
-            const cols = Math.max(1, Math.min(256, Math.round(page.beats * s.subdivision)));
-            const cw = w / cols, ch = h / s.rows;
+            const rows = Math.min(s.rows, MAX_PRIMITIVES);
+            const cols = Math.max(1, Math.min(Math.ceil(MAX_PRIMITIVES / rows), Math.round(page.beats * s.subdivision)));
+            const cw = w / cols, ch = h / rows;
             const grid = p.group([], 'none');
             if (s.guides) {
-                for (let row = 0; row <= s.rows; row++) p.line(grid, [pad, pad + row * ch], [pad + w, pad + row * ch], { role: 'guide', weight: .5 });
+                for (let row = 0; row <= rows; row++) p.line(grid, [pad, pad + row * ch], [pad + w, pad + row * ch], { role: 'guide', weight: .5 });
                 for (let col = 0; col <= cols; col++) p.line(grid, [pad + col * cw, pad], [pad + col * cw, pad + h], { role: 'guide', weight: .4 });
             }
             const cells = new Map<string, { row: number; col: number; owners: number[]; velocity: number }>();
             for (const { note: n, index } of notes) {
-                const row = Math.min(s.rows - 1, Math.floor(n.y * s.rows));
+                const row = Math.min(rows - 1, Math.floor(n.y * rows));
                 const first = Math.min(cols - 1, Math.floor(n.x * cols));
                 const last = Math.min(cols, Math.max(first + 1, Math.ceil((n.x + n.extent) * cols)));
                 for (let col = first; col < last; col++) {
@@ -332,7 +335,7 @@ export function generate(language: Language, page: Page, s: Settings): Drawing {
             break;
         }
     }
-    const drawing = { groups: p.groups.filter(g => g.shapes.length), width, height, count: p.count };
+    const drawing = { language, groups: p.groups.filter(g => g.shapes.length), width, height, count: p.count };
     markAccents(language, drawing);
     return enrich(language, drawing, page, s);
 }

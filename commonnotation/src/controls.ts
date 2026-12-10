@@ -7,7 +7,7 @@ import {
   Text,
   type RenderObject,
 } from "@mvmnt-app/plugin-sdk/render";
-import type { RenderOptions } from "./notation";
+import type { RenderOptions } from "@mvmnt-app/engraving";
 export const select = <K extends string>(
   key: K,
   label: string,

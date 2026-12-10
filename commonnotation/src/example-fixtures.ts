@@ -4,7 +4,7 @@ import {
   normalizeMidiNotes,
   type MidiOptions,
   type TimeMap,
-} from "./notation";
+} from "@mvmnt-app/engraving";
 /** Performance values are in seconds; beat fixtures below use a reference 120 BPM. */
 export function exampleNote(
   pitch: number,

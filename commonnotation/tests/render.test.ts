@@ -9,7 +9,11 @@ vi.mock("@mvmnt-app/plugin-sdk/render", async () => ({
   ...(await import("../../../MVMNT/src/core/render/render-objects/text")),
 }));
 import definition from "../src/score";
-import { adaptMidiNotes, layoutScore, NotationRenderer } from "../src/notation";
+import {
+  adaptMidiNotes,
+  layoutScore,
+  NotationRenderer,
+} from "@mvmnt-app/engraving";
 import { exampleNotes } from "../src/example";
 const defaults = Object.fromEntries(
   definition.schema.tabs.flatMap((t) =>

@@ -7,15 +7,21 @@ export type ElementKind = Language | 'panels';
 export type Props = Readonly<Record<string, unknown>>;
 export const MAX_NOTES = 256;
 export const MAX_PRIMITIVES = 6000;
-export const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
-export const number = (p: Props, key: string, fallback: number, lo: number, hi: number) =>
+export const PANEL_BUDGET = 24000;
+/** Each grid cell must be able to afford a panel with layout/background/playhead bookkeeping. */
+export const MAX_PANEL_CELLS = Math.floor((PANEL_BUDGET - 2) / 4);
+export const clamp = (v: number, lo = -Infinity, hi = Infinity) => Math.max(lo, Math.min(hi, v));
+export const number = (p: Props, key: string, fallback: number, lo = -Infinity, hi = Infinity) =>
     typeof p[key] === 'number' && Number.isFinite(p[key]) ? clamp(p[key] as number, lo, hi) : clamp(fallback, lo, hi);
+
+export const motionStyles = ['character', 'draw', 'unfold', 'step', 'orbit', 'rotate', 'none'] as const;
+export type MotionStyle = typeof motionStyles[number];
 
 export interface Settings {
     width: number; height: number; padding: number; vertical: boolean;
     density: number; visualDensity: number; seed: number; autoRange: boolean; minNote: number; maxNote: number;
     stroke: number; scale: number; ink: string; accent: string; guide: string; background: string;
-    guides: boolean; accentStrength: number; release: number; motion: number; playhead: boolean;
+    guides: boolean; accentStrength: number; release: number; motion: number; motionStyle: MotionStyle; motionSpeed: number; playhead: boolean;
     accentMode: 'ink' | 'spot' | 'none';
     transition: 'none' | 'slide' | 'scale' | 'draw'; transitionDuration: number; stagger: number; travel: number;
     pointSize: number; connections: number; bandThickness: number; hatchSpacing: number;
@@ -28,29 +34,33 @@ const color = (p: Props, key: string, fallback: string) =>
     typeof p[key] === 'string' && /^#[\da-f]{6}([\da-f]{2})?$/i.test(p[key] as string) ? p[key] as string : fallback;
 
 export function settings(p: Props): Settings {
-    const width = number(p, 'width', 640, 16, 8192), height = number(p, 'height', 160, 16, 8192);
+    const positive = (key: string, fallback: number) => number(p, key, fallback, Number.EPSILON);
+    const nonnegative = (key: string, fallback: number) => number(p, key, fallback, 0);
+    const count = (key: string, fallback: number) => Math.round(number(p, key, fallback, 1));
+    const width = positive('width', 960), height = positive('height', 320);
     return {
-        width, height, padding: number(p, 'padding', 12, 0, Math.min(width, height) / 2 - 1), vertical: p.orientation === 'vertical',
-        density: number(p, 'density', .65, 0, 1), visualDensity: number(p, 'visualDensity', 1, 1, 4), seed: Math.round(number(p, 'seed', 1998, 0, 2147483647)),
+        width, height, padding: number(p, 'padding', 12, 0, Math.min(width, height) / 2 * (1 - 1e-9)), vertical: p.orientation === 'vertical',
+        density: number(p, 'density', .65, 0, 1), visualDensity: number(p, 'visualDensity', 1, 1), seed: Math.round(number(p, 'seed', 1998)),
         autoRange: p.autoRange !== false, minNote: number(p, 'minNote', 36, 0, 127), maxNote: number(p, 'maxNote', 84, 0, 127),
-        stroke: number(p, 'strokeWidth', .8, .1, 8), scale: number(p, 'markScale', 1, .25, 4),
+        stroke: nonnegative('strokeWidth', .8), scale: positive('markScale', 1),
         ink: color(p, 'inkColor', '#F5F1E8FF'), accent: color(p, 'accentColor', '#C76760FF'),
         guide: color(p, 'guideColor', '#F5F1E830'), background: color(p, 'backgroundColor', '#00000000'),
         guides: p.showGuides === true, accentStrength: number(p, 'accentStrength', .55, 0, 1),
-        release: number(p, 'release', .45, .01, 5), motion: number(p, 'motionAmount', .5, 0, 8), playhead: p.showPlayhead === true,
+        release: nonnegative('release', .45), motion: nonnegative('motionAmount', .5), playhead: p.showPlayhead === true,
+        motionStyle: motionStyles.includes(p.motionStyle as MotionStyle) ? p.motionStyle as MotionStyle : 'character', motionSpeed: number(p, 'motionSpeed', 1),
         accentMode: p.accentMode === 'spot' || p.accentMode === 'none' ? p.accentMode : 'ink',
         transition: p.transition === 'none' || p.transition === 'scale' || p.transition === 'draw' ? p.transition : 'slide',
-        transitionDuration: number(p, 'transitionDuration', .8, 0, 3), stagger: number(p, 'transitionStagger', .55, 0, .9), travel: number(p, 'transitionTravel', 12, 0, 64),
-        pointSize: number(p, 'pointSize', 1.6, .3, 8), connections: number(p, 'connections', .35, 0, 1),
-        bandThickness: number(p, 'bandThickness', 1, .2, 3), hatchSpacing: number(p, 'hatchSpacing', 4, 1, 20),
-        cellSize: number(p, 'cellSize', 22, 8, 80), boxes: p.showBoxes !== false,
-        staffCount: Math.round(number(p, 'staffCount', 1, 1, 4)), noteScale: number(p, 'noteScale', 1, .5, 2),
-        diagramScale: number(p, 'diagramScale', 1, .4, 2), annotations: p.showAnnotations !== false,
-        depth: number(p, 'projectionDepth', 20, 2, 80), nodeSize: number(p, 'nodeSize', 2.2, .5, 8),
-        contourCount: Math.round(number(p, 'contourCount', 5, 1, 16)), spread: number(p, 'contourSpread', 3, .5, 10),
-        pulleySize: number(p, 'pulleySize', 1, .3, 2), beltDetail: number(p, 'beltDetail', .6, 0, 1),
-        markSize: number(p, 'markSize', 3, 1, 12), scatter: number(p, 'scatter', .7, 0, 1),
-        rows: Math.round(number(p, 'rows', 12, 2, 32)), subdivision: Math.round(number(p, 'subdivision', 2, 1, 8)),
+        transitionDuration: nonnegative('transitionDuration', .8), stagger: number(p, 'transitionStagger', .55, 0, 1), travel: nonnegative('transitionTravel', 12),
+        pointSize: nonnegative('pointSize', 1.6), connections: number(p, 'connections', .35, 0, 1),
+        bandThickness: positive('bandThickness', 1), hatchSpacing: positive('hatchSpacing', 4),
+        cellSize: positive('cellSize', 22), boxes: p.showBoxes !== false,
+        staffCount: count('staffCount', 1), noteScale: positive('noteScale', 1),
+        diagramScale: positive('diagramScale', 1), annotations: p.showAnnotations !== false,
+        depth: nonnegative('projectionDepth', 20), nodeSize: nonnegative('nodeSize', 2.2),
+        contourCount: count('contourCount', 5), spread: nonnegative('contourSpread', 3),
+        pulleySize: positive('pulleySize', 1), beltDetail: number(p, 'beltDetail', .6, 0, 1),
+        markSize: nonnegative('markSize', 3), scatter: number(p, 'scatter', .7, 0, 1),
+        rows: count('rows', 12), subdivision: count('subdivision', 2),
     };
 }
 
@@ -87,22 +97,26 @@ export function sample<T>(items: readonly T[], count: number): T[] {
 }
 
 export function readPage(p: Props, seconds: number, context: ElementContext<Props>, pageIndex?: number): Page | null {
-    if (typeof p.midiTrackId !== 'string' || !p.midiTrackId || !context.timeline || !context.timing || !Number.isFinite(seconds)) return null;
+    const randomMode = p.random === true;
+    if ((!randomMode && (typeof p.midiTrackId !== 'string' || !p.midiTrackId || !context.timeline)) || !context.timing || !Number.isFinite(seconds)) return null;
     const timing = context.timing;
     const beat = timing.secondsToBeats(seconds), signature = timing.getTimeSignature();
     if (!beat.ok || !signature.ok || !Number.isFinite(beat.value)) return null;
     const { numerator, denominator } = signature.value;
     if (!(numerator > 0 && denominator > 0)) return null;
-    const beats = Math.round(number(p, 'pageBars', 4, 1, 16)) * numerator * 4 / denominator;
-    const offset = number(p, 'pageOffset', 0, -4096, 4096);
+    const beats = Math.round(number(p, 'pageBars', 4, 1)) * numerator * 4 / denominator;
+    const offset = number(p, 'pageOffset', 0);
     const index = pageIndex ?? Math.floor((beat.value - offset) / beats);
     const startBeat = index * beats + offset;
     const start = timing.beatsToSeconds(startBeat), end = timing.beatsToSeconds(startBeat + beats);
     if (!start.ok || !end.ok || !Number.isFinite(start.value) || !Number.isFinite(end.value) || end.value <= start.value) return null;
-    const selected = context.timeline.selectNotes({ trackIds: [p.midiTrackId], startSeconds: start.value, endSeconds: end.value });
-    if (!selected.ok) return null;
     const s = settings(p);
-    const valid = selected.value.filter(n => validNote(n) && n.trackId === p.midiTrackId && n.startSeconds < end.value && n.endSeconds > start.value)
+    const trackId = randomMode ? '__sns_random__' : p.midiTrackId as string;
+    const selected = randomMode
+        ? { ok: true as const, value: randomNotes(p, index, startBeat, beats, s, context, trackId) }
+        : context.timeline!.selectNotes({ trackIds: [trackId], startSeconds: start.value, endSeconds: end.value });
+    if (!selected.ok) return null;
+    const valid = selected.value.filter(n => validNote(n) && n.trackId === trackId && n.startSeconds < end.value && n.endSeconds > start.value)
         .slice().sort((a, b) => a.startSeconds - b.startSeconds || a.note - b.note || a.endSeconds - b.endSeconds || (a.velocity ?? 80) - (b.velocity ?? 80) || a.channel - b.channel || String(a.clipId ?? '').localeCompare(String(b.clipId ?? '')));
     let lo = Math.min(s.minNote, s.maxNote), hi = Math.max(s.minNote, s.maxNote);
     if (s.autoRange && valid.length) {
@@ -110,7 +124,10 @@ export function readPage(p: Props, seconds: number, context: ElementContext<Prop
         for (const n of valid) { lo = Math.min(lo, n.note); hi = Math.max(hi, n.note); }
     }
     const notes: Note[] = [];
-    for (const [i, n] of sample(valid, MAX_NOTES).entries()) {
+    // Exclude pitches outside a manual range before sampling so hidden notes
+    // neither accumulate at the edges nor consume the visible note budget.
+    const inRange = s.autoRange ? valid : valid.filter(n => n.note >= lo && n.note <= hi);
+    for (const [i, n] of sample(inRange, MAX_NOTES).entries()) {
         const a = timing.secondsToBeats(Math.max(start.value, n.startSeconds));
         const b = timing.secondsToBeats(Math.min(end.value, n.endSeconds));
         if (!a.ok || !b.ok || !Number.isFinite(a.value) || !Number.isFinite(b.value)) continue;
@@ -123,6 +140,26 @@ export function readPage(p: Props, seconds: number, context: ElementContext<Prop
         });
     }
     return { index, start: start.value, end: end.value, startBeat, beats, notes };
+}
+
+/** Seed each page independently so seeking and phrase transitions reproduce the same notes. */
+function randomNotes(p: Props, index: number, startBeat: number, beats: number, s: Settings, context: ElementContext<Props>, trackId: string): MidiNoteEvent[] {
+    const rng = random(hash(`random-notes:${s.seed}:${index}`));
+    const count = Math.round(number(p, 'randomDensity', .25, 0, 1) * MAX_NOTES);
+    const lo = Math.ceil(Math.min(s.minNote, s.maxNote)), hi = Math.floor(Math.max(s.minNote, s.maxNote));
+    if (lo > hi) return [];
+    const notes: MidiNoteEvent[] = [];
+    for (let i = 0; i < count; i++) {
+        const onset = rng() * beats;
+        const duration = Math.min(beats - onset, .125 + rng() * Math.min(4, beats));
+        const pitch = lo + Math.floor(rng() * (hi - lo + 1));
+        const velocity = 40 + Math.floor(rng() * 88);
+        const start = context.timing!.beatsToSeconds(startBeat + onset);
+        const end = context.timing!.beatsToSeconds(startBeat + onset + duration);
+        if (!start.ok || !end.ok) continue;
+        notes.push({ trackId, channel: 0, note: pitch, velocity, startSeconds: start.value, endSeconds: end.value, durationSeconds: end.value - start.value });
+    }
+    return notes;
 }
 function validNote(n: MidiNoteEvent) {
     return Number.isFinite(n.note) && n.note >= 0 && n.note <= 127 && Number.isFinite(n.startSeconds) && Number.isFinite(n.endSeconds) && n.endSeconds > n.startSeconds && (n.velocity === undefined || Number.isFinite(n.velocity));

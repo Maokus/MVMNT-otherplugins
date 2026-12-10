@@ -9,7 +9,7 @@ import {
   type ScoreEvent,
   type Clef,
   type PathOptions,
-} from "./notation";
+} from "@mvmnt-app/engraving";
 import { select, when, inspectionProperties, frame, label } from "./controls";
 export default definePluginElement({
   type: "commonnotation-layout-study",

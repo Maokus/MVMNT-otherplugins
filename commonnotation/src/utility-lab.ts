@@ -22,7 +22,7 @@ import {
   type LayoutNode,
   type ScoreEvent,
   type RenderOptions,
-} from "./notation";
+} from "@mvmnt-app/engraving";
 import { makeExampleRegistry, exampleNote } from "./example-fixtures";
 import {
   frame,

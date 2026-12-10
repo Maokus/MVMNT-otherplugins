@@ -9,7 +9,7 @@ import {
   type Clef,
   type Spelling,
   type LayoutNode,
-} from "./notation";
+} from "@mvmnt-app/engraving";
 import { select, when, inspectionProperties, frame, label } from "./controls";
 export const componentColors: Record<string, string> = {
   notehead: "#F8FAFC",

@@ -4,14 +4,14 @@ import {
   spellPitch,
   staffPosition,
   decomposeDuration,
-} from "../src/notation/model";
+} from "@mvmnt-app/engraving/model";
 import {
   layoutScore,
   buildChord,
   type LayoutNode,
-} from "../src/notation/layout";
-import { evaluateNotePhase } from "../src/notation/effects";
-import { defaultGlyphs } from "../src/notation/glyphs";
+} from "@mvmnt-app/engraving/layout";
+import { evaluateNotePhase } from "@mvmnt-app/engraving/effects";
+import { defaultGlyphs } from "@mvmnt-app/engraving/glyphs";
 import { exampleNotes } from "../src/example";
 const note = (pitch: number, start: number, end: number) => ({
   trackId: "t",
@@ -176,7 +176,7 @@ it("assembles chords around one stem and flag, even across the staff middle", ()
 
 it("places copies on continuous paths with correct tangents", async () => {
   const { pathPosition, placeOnPath } =
-    await import("../src/notation/placement");
+    await import("@mvmnt-app/engraving/placement");
   const options = {
     mode: "circle" as const,
     spacing: 4,

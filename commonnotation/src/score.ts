@@ -12,7 +12,7 @@ import {
   normalizeMidiNotes,
   sameMidiNotes,
   keyName,
-} from "./notation";
+} from "@mvmnt-app/engraving";
 import {
   engravingExample,
   timingFixture,

@@ -1,5 +1,5 @@
 import { definePluginElement, group, prop, tab } from "@mvmnt-app/plugin-sdk";
-import { glyphNode, NotationRenderer } from "./notation";
+import { glyphNode, NotationRenderer } from "@mvmnt-app/engraving";
 import { select, when, inspectionProperties, frame, label } from "./controls";
 import { makeExampleRegistry } from "./example-fixtures";
 const atlasGlyphs = makeExampleRegistry();

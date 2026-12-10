@@ -15,13 +15,13 @@ import {
   buildSchematicStructure,
   schematicPlanes,
   type StructureOptions,
-} from "../src/notation/schematic";
+} from "@mvmnt-app/engraving/schematic";
 import {
   projectScene,
   IntervalIndex,
   normalizeMidiNotes,
   walkNodes,
-} from "../src/notation";
+} from "@mvmnt-app/engraving";
 const props = Object.fromEntries(
   definition.schema.tabs.flatMap((t) =>
     t.groups.flatMap((g) => g.properties.map((p) => [p.key, p.default])),

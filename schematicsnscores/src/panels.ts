@@ -3,19 +3,19 @@ import { ClipLayer, EmptyRenderObject, Rectangle } from '@mvmnt-app/plugin-sdk/r
 import { descriptions, schema, titles } from './controls';
 import { geometryKey } from './element';
 import { generate, type Drawing } from './geometry';
-import { number, settings, type Page, type Props, type Settings } from './model';
+import { number, PANEL_BUDGET, settings, type Page, type Props, type Settings } from './model';
 import { panelLayout, partitionPage, type Panel } from './panel-layout';
 import { readPhraseLayers } from './phrases';
 import { renderComposition } from './render';
 
-export const PANEL_BUDGET = 24000;
+export { PANEL_BUDGET } from './model';
 interface Cache {
     layoutKey?: string; panels: Panel[];
     pages: Map<number, { key: string; partitions: Page[]; drawings: Drawing[] }>;
 }
 const panelSettings = (s: Settings, panel: Panel, index: number): Settings => ({
     ...s, width: panel.w, height: panel.h, vertical: false, background: '#00000000',
-    padding: Math.min(s.padding, Math.max(0, Math.min(panel.w, panel.h) / 2 - 1)), seed: s.seed + index * 7919,
+    padding: Math.min(s.padding, Math.min(panel.w, panel.h) / 2 * (1 - 1e-9)), seed: s.seed + index * 7919,
 });
 export default definePluginElement<Props, Cache, ElementSchema>({
     type: 'sns-panels',
@@ -30,11 +30,12 @@ export default definePluginElement<Props, Cache, ElementSchema>({
         if (!phrases.length) { resources.pages.clear(); return []; }
         const s = settings(normalized);
         const width = s.vertical ? s.height : s.width, height = s.vertical ? s.width : s.height;
-        const count = Math.round(number(props, 'panelCount', 10, 1, 16)), gutter = number(props, 'panelGutter', 12, 0, 64);
-        const seed = Math.round(number(props, 'layoutSeed', 1998, 0, 2147483647));
-        const layoutKey = JSON.stringify([width, height, s.padding, count, gutter, seed]);
+        const count = Math.round(number(props, 'panelCount', 10, 1)), gutter = number(props, 'panelGutter', 12, 0);
+        const seed = Math.round(number(props, 'layoutSeed', 1998));
+        const grid = { columns: Math.round(number(props, 'gridColumns', 12, 1)), rows: Math.round(number(props, 'gridRows', 8, 1)), variation: number(props, 'sizeVariation', 2, 0) };
+        const layoutKey = JSON.stringify([width, height, s.padding, count, gutter, seed, grid]);
         if (resources.layoutKey !== layoutKey) {
-            resources.panels = panelLayout(width, height, s.padding, count, gutter, seed);
+            resources.panels = panelLayout(width, height, s.padding, count, gutter, seed, grid);
             resources.layoutKey = layoutKey; resources.pages.clear();
         }
         const { panels } = resources;
@@ -60,9 +61,12 @@ export default definePluginElement<Props, Cache, ElementSchema>({
         const beat = context.timing!.secondsToBeats(time.seconds);
         const progress = beat.ok ? (beat.value - current.startBeat) / current.beats : 0;
         const dividers = props.showDividers === true;
-        const budget = Math.floor((PANEL_BUDGET - 2 - (dividers ? panels.length : 0)) / panels.length);
+        const available = PANEL_BUDGET - 2 - (dividers ? panels.length : 0);
+        const footprint = panels.reduce((sum, panel) => sum + panel.columnSpan * panel.rowSpan, 0);
+        const detailBudget = Math.max(0, available - panels.length * 3);
         for (const [i, panel] of panels.entries()) {
             const layers = frames.map(f => ({ drawing: f.drawings[i], page: f.partitions[i], lifecycle: f.lifecycle }));
+            const budget = 3 + Math.floor(detailBudget * (panel.columnSpan * panel.rowSpan) / footprint);
             const objects = renderComposition(layers, panelSettings(s, panel, i), time.seconds, progress, budget);
             const content = objects[1]; content.x = panel.x; content.y = panel.y;
             root.addChild(content);

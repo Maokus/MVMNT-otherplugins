@@ -1,0 +1,34 @@
+{
+  "id": "us.maok.tadpoles1",
+  "name": "Tadpoles 1",
+  "version": "0.1.0",
+  "apiVersion": "^2.2.0",
+  "description": "Engraved moving MIDI notes and rolling sheet music.",
+  "author": "Maok",
+  "elements": [
+    {
+      "type": "tadpoles1-moving-notes",
+      "entry": "src/tadpoles.ts",
+      "capabilities": {
+        "required": [
+          "timeline.read"
+        ],
+        "optional": [
+          "timing.conversion"
+        ]
+      }
+    },
+    {
+      "type": "tadpoles1-sheet-music",
+      "entry": "src/sheet-music.ts",
+      "capabilities": {
+        "required": [
+          "timeline.read"
+        ],
+        "optional": [
+          "timing.conversion"
+        ]
+      }
+    }
+  ]
+}

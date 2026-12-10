@@ -29,7 +29,8 @@ export function markAccents(language: Language, drawing: Drawing): void {
 export function enrich(language: Language, drawing: Drawing, page: Page, s: Settings): Drawing {
     if (s.visualDensity <= 1 || !page.notes.length) return drawing;
     const primary = [...drawing.groups];
-    for (let pass = 0; pass < 6 && drawing.count < MAX_PRIMITIVES; pass++) {
+    if (!primary.some(g => g.owners.length)) return drawing;
+    for (let pass = 0; pass < Math.min(MAX_PRIMITIVES, Math.ceil((s.visualDensity - 1) * 2)) && drawing.count < MAX_PRIMITIVES; pass++) {
         const amount = clamp((s.visualDensity - 1) * 2 - pass, 0, 1);
         if (amount <= 0) break;
         for (const [i, source] of primary.entries()) {
@@ -44,7 +45,7 @@ export function enrich(language: Language, drawing: Drawing, page: Page, s: Sett
             };
             const line = (a: Point, b: Point) => add({ kind: 'line', a, b });
             const poly = (points: Point[], closed = false) => add({ kind: 'poly', points, closed });
-            const circle = (center: Point, radius: number, fill = false) => add({ kind: 'circle', center, radius: Math.max(.2, radius), fill });
+            const circle = (center: Point, radius: number, fill = false) => add({ kind: 'circle', center, radius: Math.max(0, radius), fill });
             const cx = b.x + b.w / 2, cy = b.y + b.h / 2, step = (pass + 1) * 2 * s.scale;
             switch (language) {
                 case 'cage': {
@@ -63,14 +64,14 @@ export function enrich(language: Language, drawing: Drawing, page: Page, s: Sett
                 case 'penderecki': {
                     const count = Math.min(80, Math.max(2, Math.ceil(b.w / Math.max(2, s.hatchSpacing * 1.5))));
                     for (let k = 0; k < count; k++) {
-                        const xx = b.x + (k + (pass + 1) / 7) / count * b.w;
+                        const xx = b.x + (k + (pass % 6 + 1) / 7) / count * b.w;
                         line([xx, b.y + b.h * .05], [Math.min(b.x + b.w, xx + (pass % 2 ? -1 : 1) * step), b.y + b.h * .9]);
                     }
-                    line([b.x, b.y + b.h * (pass + 1) / 7], [b.x + b.w, b.y + b.h * (pass + 1) / 7]);
+                    line([b.x, b.y + b.h * (pass % 6 + 1) / 7], [b.x + b.w, b.y + b.h * (pass % 6 + 1) / 7]);
                     break;
                 }
                 case 'decesare': {
-                    const t = (pass + 1) / 7, xx = b.x + b.w * t;
+                    const t = (pass % 6 + 1) / 7, xx = b.x + b.w * t;
                     line([xx, b.y], [xx, b.y + b.h]);
                     const r = Math.max(.5, Math.min(2 * s.scale, b.h * .1));
                     poly([[xx + r, b.y + r * 2], [xx + r * 2, b.y + r * 3], [xx + r, b.y + r * 4]]);
@@ -89,7 +90,7 @@ export function enrich(language: Language, drawing: Drawing, page: Page, s: Sett
                     break;
                 }
                 case 'schematic': {
-                    const xx = b.x + b.w * (pass + 1) / 7;
+                    const xx = b.x + b.w * (pass % 6 + 1) / 7;
                     line([xx, b.y + 3], [xx, b.y + b.h - 3]);
                     line([b.x, cy + pass], [b.x + b.w, cy + pass]);
                     const r = 2 * s.scale;
@@ -100,7 +101,7 @@ export function enrich(language: Language, drawing: Drawing, page: Page, s: Sett
                 case 'isometric': {
                     const front = source.shapes.find(shape => shape.kind === 'poly' && shape.closed);
                     if (front?.kind !== 'poly' || front.points.length < 4) break;
-                    const [a, b, c, d] = front.points, t = (pass + 1) / 7;
+                    const [a, b, c, d] = front.points, t = (pass % 6 + 1) / 7;
                     line([a[0] + (b[0] - a[0]) * t, a[1]], [d[0] + (c[0] - d[0]) * t, d[1]]);
                     if (pass % 2 === 0) line(a, c);
                     else line([a[0], a[1] + (d[1] - a[1]) * t], [b[0], b[1] + (c[1] - b[1]) * t]);
@@ -133,7 +134,7 @@ export function enrich(language: Language, drawing: Drawing, page: Page, s: Sett
                 case 'matrix': {
                     const rect = source.shapes.find(shape => shape.kind === 'rect');
                     if (rect?.kind !== 'rect') break;
-                    const xx = rect.x + rect.w * (pass + 1) / 7;
+                    const xx = rect.x + rect.w * (pass % 6 + 1) / 7;
                     line([xx, rect.y], [xx, rect.y + rect.h]);
                     // Outline detailing sits around occupied cells; no paper-colored knockouts.
                     line([xx, rect.y - 1.5 * s.scale], [xx, rect.y - 1.5 * s.scale - Math.min(3 * s.scale, rect.h * .3)]);

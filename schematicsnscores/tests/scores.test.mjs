@@ -7,6 +7,50 @@ const { languages, readPage, settings, MAX_NOTES, MAX_PRIMITIVES, activity } = l
 const { generate } = load('geometry');
 const { trim, renderDrawing } = load('render');
 
+test('random pages are seeded, independent of MIDI, bounded by density, and use tempo conversion', () => {
+    const props = { ...defaults('cage'), random: true, pageBars: 1, autoRange: false, minNote: 48, maxNote: 72 };
+    const ctx = context([], { tempoChange: true });
+    delete ctx.timeline;
+    const page = readPage(props, 4.5, ctx);
+    assert.equal(page.notes.length, 64);
+    assert.deepEqual(readPage(props, 7, ctx), page);
+    assert.deepEqual(readPage({ ...props, midiTrackId: 'midi' }, 4.5, context(fixtures.dense, { tempoChange: true })), page);
+    assert.deepEqual(readPage(props, 4.5, ctx, page.index), page);
+    assert.notDeepEqual(readPage(props, 8, ctx).notes, page.notes);
+    assert.notDeepEqual(readPage({ ...props, seed: 10 }, 4.5, ctx).notes, page.notes);
+    for (const n of page.notes) {
+        assert.ok(n.pitch >= 48 && n.pitch <= 72 && Number.isInteger(n.pitch));
+        assert.ok(n.start >= page.start && n.end <= page.end && n.end > n.start);
+        const a = ctx.timing.secondsToBeats(n.start).value, b = ctx.timing.secondsToBeats(n.end).value;
+        assert.ok(Math.abs(n.x - (a - page.startBeat) / page.beats) < 1e-10);
+        assert.ok(Math.abs(n.extent - (b - a) / page.beats) < 1e-10);
+    }
+    for (const [density, count] of [[0, 0], [.5, 128], [1, MAX_NOTES], [100, MAX_NOTES], [-1, 0], [NaN, 64]]) {
+        assert.equal(readPage({ ...props, randomDensity: density }, 4.5, ctx).notes.length, count);
+    }
+    assert.equal(readPage(props, 1, {}), null);
+    assert.equal(readPage({ ...props, random: false }, 1, ctx), null);
+});
+
+test('every element exposes conditional random controls and renders without a MIDI source', () => {
+    for (const language of [...languages, 'panels']) {
+        const definition = load(language).default;
+        const properties = definition.schema.tabs.flatMap(t => t.groups.flatMap(g => g.properties));
+        assert.equal(properties.find(p => p.key === 'random').default, false);
+        assert.deepEqual(properties.find(p => p.key === 'randomDensity').visibleWhen, [{ key: 'random', equals: true }]);
+        assert.deepEqual(properties.find(p => p.key === 'midiTrackId').visibleWhen, [{ key: 'random', equals: false }]);
+        const ctx = context(); delete ctx.timeline;
+        const props = { ...defaults(language), random: true, transition: 'none', motionAmount: 0, accentStrength: 0 };
+        const cache = definition.createResources({});
+        const first = frame(definition, props, ctx, 1, cache);
+        assert.ok(flatten(first).some(o => o instanceof Line || o instanceof Arc || o instanceof Poly || (o instanceof Rectangle && o.strokeColor)), language);
+        frame(definition, props, ctx, 12, cache);
+        assert.deepEqual(frame(definition, props, ctx, 1, cache), first);
+        assert.notDeepEqual(frame(definition, { ...props, randomDensity: 0 }, ctx, 1, cache), first);
+        assert.deepEqual(frame(definition, { ...props, random: false }, ctx, 1, cache), []);
+    }
+});
+
 test('manifest and ten genuine SDK definitions agree, with MIDI selectors and unique controls', () => {
     const manifest = JSON.parse(readFileSync(new URL('../plugin.json', import.meta.url)));
     assert.equal(manifest.elements.length, 11);
@@ -63,6 +107,34 @@ test('input validation, track isolation, pitch ranges, missing velocity, and sta
     const manual = readPage({ ...props, autoRange: false, minNote: 80, maxNote: 40 }, 1, context(input));
     assert.ok(manual.notes.every(n => n.y >= 0 && n.y <= 1));
     assert.equal(readPage(props, 1, context([note(60, 0, 1)])).notes[0].y, .5);
+});
+
+test('manual pitch ranges exclude outside notes and include both boundaries', () => {
+    const props = { ...defaults('decesare'), midiTrackId: 'midi', autoRange: false, minNote: 48, maxNote: 72 };
+    const input = [47, 48, 60, 72, 73].map(pitch => note(pitch, .3, 1));
+    const page = readPage(props, 1, context(input));
+    assert.deepEqual(page.notes.map(n => n.pitch), [48, 60, 72]);
+    assert.deepEqual(page.notes.map(n => n.y), [1, .5, 0]);
+    assert.deepEqual(readPage({ ...props, minNote: 72, maxNote: 48 }, 1, context(input)), page);
+    const single = readPage({ ...props, minNote: 60, maxNote: 60 }, 1, context(input));
+    assert.deepEqual(single.notes.map(n => [n.pitch, n.y]), [[60, .5]]);
+    assert.deepEqual(readPage({ ...props, autoRange: true }, 1, context(input)).notes.map(n => n.pitch), [47, 48, 60, 72, 73]);
+
+    const definition = load('decesare').default;
+    for (const orientation of ['horizontal', 'vertical']) {
+        const renderProps = { ...props, orientation, visualDensity: 3 };
+        assert.deepEqual(frame(definition, renderProps, context(input), 1),
+            frame(definition, renderProps, context(input.filter(n => n.note >= 48 && n.note <= 72)), 1));
+        const outside = frame(definition, renderProps, context([input[0], input[4]]), 1);
+        assert.deepEqual(outside, frame(definition, renderProps, context([]), 1));
+    }
+});
+
+test('out-of-range pitches do not consume the note sampling budget', () => {
+    const props = { ...defaults('decesare'), midiTrackId: 'midi', autoRange: false, minNote: 60, maxNote: 60 };
+    const input = Array.from({ length: MAX_NOTES * 2 }, (_, i) => note(30, i * .001, .1));
+    input.push(note(60, .1235, 1));
+    assert.deepEqual(readPage(props, 1, context(input)).notes.map(n => n.pitch), [60]);
 });
 
 for (const language of languages) {
@@ -171,9 +243,9 @@ test('timing failures and malformed settings degrade without throwing', () => {
     assert.equal(readPage(props, NaN, ctx), null);
     assert.equal(readPage(props, 1, context([], { signature: [4, 0] })), null);
     const tiny = settings({ width: 16, height: 16, padding: NaN, density: Infinity, seed: -5 });
-    assert.equal(tiny.padding, 7);
+    assert.ok(tiny.padding > 7 && tiny.padding < 8);
     assert.equal(tiny.density, .65);
-    assert.equal(tiny.seed, 0);
+    assert.equal(tiny.seed, -5);
 });
 
 test('hard primitive budget includes optional background, layout bounds, and playhead', () => {

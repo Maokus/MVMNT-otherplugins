@@ -1,34 +1,28 @@
 import fs from "node:fs";
-import opentype from "opentype.js";
-const root = new URL("../", import.meta.url);
+import { createRequire } from "node:module";
+const require = createRequire(
+  new URL("../../shared/engraving/package.json", import.meta.url),
+);
+const opentype = require("opentype.js");
+const root = new URL("../../shared/engraving/", import.meta.url);
 const font = opentype.loadSync(new URL("vendor/Bravura.otf", root).pathname);
 const metadata = JSON.parse(
   fs.readFileSync(new URL("vendor/bravura_metadata.json", root)),
 );
 const names = {
-  gClef: 0xe050,
-  fClef: 0xe062,
-  noteheadWhole: 0xe0a2,
-  noteheadHalf: 0xe0a3,
-  noteheadBlack: 0xe0a4,
-  augmentationDot: 0xe1e7,
-  accidentalFlat: 0xe260,
-  accidentalNatural: 0xe261,
-  accidentalSharp: 0xe262,
-  flag8thUp: 0xe240,
-  flag8thDown: 0xe241,
-  flag16thUp: 0xe242,
-  flag16thDown: 0xe243,
-  restWhole: 0xe4e3,
-  restHalf: 0xe4e4,
-  restQuarter: 0xe4e5,
-  rest8th: 0xe4e6,
-  rest16th: 0xe4e7,
-  dynamicPiano: 0xe520,
-  dynamicForte: 0xe522,
-  dynamicMezzo: 0xe521,
+  cClef: 0xe05c,
+  unpitchedPercussionClef1: 0xe069,
+  brace: 0xe000,
+  flag32ndUp: 0xe244,
+  flag32ndDown: 0xe245,
+  flag64thUp: 0xe246,
+  flag64thDown: 0xe247,
+  flag128thUp: 0xe248,
+  flag128thDown: 0xe249,
+  rest32nd: 0xe4e8,
+  rest64th: 0xe4e9,
+  rest128th: 0xe4ea,
 };
-for (let i = 0; i < 10; i++) names[`timeSig${i}`] = 0xe080 + i;
 const glyphs = {};
 for (const [name, code] of Object.entries(names)) {
   const glyph = font.charToGlyph(String.fromCodePoint(code));
@@ -68,6 +62,6 @@ for (const [name, code] of Object.entries(names)) {
   };
 }
 fs.writeFileSync(
-  new URL("src/notation/glyph-data.json", root),
+  new URL("../src/sheet-glyphs.json", import.meta.url),
   JSON.stringify(glyphs),
 );

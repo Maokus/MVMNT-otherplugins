@@ -1,7 +1,7 @@
 {
   "id": "us.maok.schematicsnscores",
   "name": "Schematics n’ Scores",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "apiVersion": "^2.2.0",
   "description": "Eleven MIDI-conditioned score elements with detailed ink accents, phrase transitions, and seeded panels.",
   "author": "Maokus",

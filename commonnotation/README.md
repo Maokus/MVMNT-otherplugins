@@ -1,6 +1,6 @@
 # Commonnotation
 
-A plugin-local musical notation toolkit for MVMNT SDK 2. It exposes editable musical and geometric data, then creates ordinary SDK render objects. No host changes, runtime font loading, DOM, canvas access, or network requests are needed by the plugin.
+A musical notation plugin for MVMNT SDK 2, using the local `@mvmnt-app/engraving` package. It exposes editable musical and geometric data, then creates ordinary SDK render objects. No host changes, runtime font loading, DOM, canvas access, or network requests are needed by the plugin.
 
 ## Run
 
@@ -90,7 +90,7 @@ Effects are computed from absolute time, so seeking and out-of-order export fram
 
 ## Library
 
-Import from `src/notation/index.ts`. The TypeScript source compiles to JavaScript through the normal plugin build. There are no app-private imports in runtime source. Reuse this directory in another SDK plugin; it is deliberately not a separate published package yet.
+Import from `@mvmnt-app/engraving`. The private local package at `../shared/engraving` owns the engraving source and glyphs. Its TypeScript source compiles into this plugin through the normal build; no separate library build or runtime installation is needed. There are no app-private imports in runtime source. See [the package README](../shared/engraving/README.md) for setup and reuse.
 
 The pipeline is:
 
@@ -112,7 +112,7 @@ MidiNoteEvent[] → adaptMidiNotes → Score → layoutScore → ScoreLayout
 ### Standalone glyph
 
 ```ts
-import { glyphNode, NotationRenderer } from "./notation";
+import { glyphNode, NotationRenderer } from "@mvmnt-app/engraving";
 
 const renderer = new NotationRenderer();
 const clef = glyphNode("free-clef", "gClef");
@@ -129,7 +129,11 @@ object.setScale(24).setPosition(100, 120);
 ### Custom placement and component effects
 
 ```ts
-import { adaptMidiNotes, buildChord, NotationRenderer } from "./notation";
+import {
+  adaptMidiNotes,
+  buildChord,
+  NotationRenderer,
+} from "@mvmnt-app/engraving";
 
 const score = adaptMidiNotes(notes, {
   tempo: 120,
@@ -177,7 +181,7 @@ This is a toolkit and basic MIDI adapter, not a publication-quality engraver:
 
 ## Glyph source and validation
 
-Glyph outlines and anchors come from pinned Bravura source under the SIL Open Font License. See `assets/licenses/PROVENANCE.txt` and `assets/licenses/Bravura-OFL.txt`; both are included in the archive. `vendor/` contains the original font and metadata for offline regeneration with `npm run glyphs`. Generated data is named **Commonnotation Glyphs**.
+Glyph outlines and anchors come from pinned Bravura source under the SIL Open Font License. See `assets/licenses/PROVENANCE.txt` and `assets/licenses/Bravura-OFL.txt`; both are included in the archive. `../shared/engraving/vendor/` contains the original font and metadata for offline regeneration with `npm run glyphs`. The build automatically copies notices from the shared package. Generated data is named **Commonnotation Glyphs**.
 
 `npm test` covers interpretation, layout, deterministic effects, caching, missing data and SDK rendering. Every exposed property is tested for an output change with a relevant input fixture, and numeric controls are exercised at their advertised limits. Integration tests import the actual primitive implementations from the sibling MVMNT checkout (tests only). The development-only native canvas renderer writes treble, bass, active, second-page and layer-demonstration PNG previews under `.build/previews/`. This checks the real drawing paths without requiring an app window. `npm run check` verifies the SDK contract and archive loading; `npm run build` creates the installable archive.
 
@@ -206,7 +210,7 @@ The original score now has optional beaming, metrical grouping, conservative voi
 
 ### Geometry, effects and projection APIs
 
-All exports remain available through `src/notation/index.ts`.
+All engraving exports are available through `@mvmnt-app/engraving`.
 
 - `LayoutNode` supports `originX/Y`, `scaleX/Y`, `rotation`, semantic metadata, shared timing, color/opacity and text nodes. `groupNode()` uses the same transforms as rendering. Page nodes use ordinary scale fields; the old `anchors.scale` value is retained for read compatibility.
 - `transformMatrix()`, `multiply()`, `transformPoint()`, `transformBounds()`, `measureNodes()`, `remeasure()`, `walkNodes()` and `resolveAnchor()` provide shared geometry operations.
@@ -218,7 +222,7 @@ All exports remain available through `src/notation/index.ts`.
 - `buildSchematicStructure()` compiles normalized tracks, engraving and whole-range summaries. `schematicPlanes()` produces a frame's focused composition. Detail assembly and outline caches are bounded or revision-aware; camera/palette/playback changes do not rebuild the musical source.
 
 ```ts
-import { buildChord, projectScene } from "./notation";
+import { buildChord, projectScene } from "@mvmnt-app/engraving";
 
 const nodes = [buildChord(event, "treble")];
 const objects = projectScene(

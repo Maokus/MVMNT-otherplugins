@@ -10,7 +10,7 @@ import {
   type ScoreLayout,
   type Clef,
   type MidiOptions,
-} from "./notation";
+} from "@mvmnt-app/engraving";
 import {
   jitteredBeamFixture,
   compoundFixture,
@@ -338,7 +338,7 @@ export default definePluginElement({
           activeScale: 1,
           showBounds: props.showBounds,
           showAnchors: props.showAnchors,
-          componentStyle: (node: import("./notation").LayoutNode) =>
+          componentStyle: (node: import("@mvmnt-app/engraving").LayoutNode) =>
             panel.id === "voices" &&
             node.role === "chord" &&
             (String(node.metadata?.voiceId).endsWith(":1") ||

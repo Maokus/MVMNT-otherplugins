@@ -11,7 +11,7 @@ export interface Cache {
     key?: string; drawing?: Drawing;
 }
 export function geometryKey(page: Page, s: Settings): string {
-    const { ink, accent, guide, background, accentMode, accentStrength, release, motion, playhead, stroke,
+    const { ink, accent, guide, background, accentMode, accentStrength, release, motion, motionStyle, motionSpeed, playhead, stroke,
         transition, transitionDuration, stagger, travel, ...geometrySettings } = s;
     return JSON.stringify([page, geometrySettings]);
 }

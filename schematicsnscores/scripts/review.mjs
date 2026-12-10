@@ -84,15 +84,37 @@ for (const seed of [1998, 47, 3201]) {
     draw(ctx, 'panels', { ...base, width: 1280, height: 720, visualDensity: 2.5, layoutSeed: seed, showDividers: true, guideColor: '#24282425' }, fixtures.dense, 2.3, 0, 0);
     writeFileSync(`${out}/panels-${seed}.png`, canvas.toBuffer('image/png'));
 }
+const { panelLayout, gridMetrics } = load('panel-layout');
+const gridReview = sheet(1280, 800, 'Integer grid / 12 columns × 8 rows / default seed 1998');
+gridReview.ctx.save(); gridReview.ctx.translate(0, 64);
+const grid = gridMetrics(1280, 720, 12, 12);
+for (const [i, panel] of panelLayout(1280, 720, 12, 10, 12, 1998).entries()) {
+    const ctx = gridReview.ctx;
+    ctx.fillStyle = i % 2 ? '#DDDCD2' : '#EAE7DD'; ctx.fillRect(panel.x, panel.y, panel.w, panel.h);
+    ctx.save(); ctx.beginPath(); ctx.rect(panel.x, panel.y, panel.w, panel.h); ctx.clip();
+    ctx.strokeStyle = '#24282412'; ctx.lineWidth = .5;
+    for (let col = 1; col < panel.columnSpan; col++) { const x = panel.x + col * grid.pitchX - grid.gap / 2; ctx.beginPath(); ctx.moveTo(x, panel.y); ctx.lineTo(x, panel.y + panel.h); ctx.stroke(); }
+    for (let row = 1; row < panel.rowSpan; row++) { const y = panel.y + row * grid.pitchY - grid.gap / 2; ctx.beginPath(); ctx.moveTo(panel.x, y); ctx.lineTo(panel.x + panel.w, y); ctx.stroke(); }
+    ctx.fillStyle = '#242824'; ctx.font = '12px monospace'; ctx.fillText(titles[panel.language], panel.x + 6, panel.y + 18, panel.w - 12);
+    ctx.fillStyle = '#5C655D'; ctx.font = '11px monospace'; ctx.fillText(`${panel.columnSpan}×${panel.rowSpan} / ${panel.columnSpan * panel.rowSpan} cells`, panel.x + 6, panel.y + 34, panel.w - 12);
+    ctx.restore();
+}
+gridReview.ctx.restore(); writeFileSync(`${out}/grid.png`, gridReview.canvas.toBuffer('image/png'));
+const mw = 960, mh = 540, motionSprite = createCanvas(mw, mh * frames), mctx = motionSprite.getContext('2d');
+for (let i = 0; i < frames; i++) {
+    draw(mctx, 'panels', { ...base, width: mw, height: mh, visualDensity: 2, motionAmount: 4, motionSpeed: 1, motionStyle: 'character', layoutSeed: 1998, showDividers: true }, fixtures.dense, .5 + i / (frames - 1) * 7, 0, i * mh);
+}
+writeFileSync(`${out}/motion.png`, motionSprite.toBuffer('image/png'));
 writeFileSync(`${out}/index.html`, `<!doctype html><html lang="en"><meta charset="utf-8"><title>Schematics n’ Scores — review</title>
 <style>body{background:#141719;color:#eae7dd;font:16px system-ui;margin:32px}nav{display:flex;gap:24px;flex-wrap:wrap}a{color:#b6c2c0}img{max-width:100%;height:auto}section{margin-top:48px;max-width:1280px}select,button,input{font:inherit;margin:8px}canvas{max-width:100%;height:auto}label{display:inline-block}</style>
-<h1>Schematics n’ Scores 1.1</h1><p>Eleven SDK definitions rendered through the shared adapter. Compare accents and density, play the three phrase transitions, and inspect seeded layouts.</p>
-<nav>${['accents', 'density', 'transitions', 'panels', ...Object.keys(fixtures)].map(name => `<a href="#${name}">${name}</a>`).join('')}</nav>
+<h1>Schematics n’ Scores 1.2</h1><p>Grid spans with large size contrasts, language-specific motion, ink accents, and staggered phrase changes.</p>
+<nav>${['panels', 'motion', 'accents', 'density', 'transitions', ...Object.keys(fixtures)].map(name => `<a href="#${name}">${name}</a>`).join('')}</nav>
+<section id="panels"><h2>Score Panels — grid spans</h2><p>A seeded partition of 12×8 grid cells. Size Variation is 2; the default seed spans 1–30 cells per panel. Faint internal tracks appear only in this diagnostic map.</p><img src="grid.png" alt="Grid map showing panel languages and integer cell spans">${[1998, 47, 3201].map(seed => `<h3>Layout seed ${seed}</h3><img src="panels-${seed}.png" alt="Score Panels, layout seed ${seed}">`).join('')}</section>
+<section id="motion"><h2>Language-specific motion</h2><p>Orbits, indexed steps, drawing strokes, unfolding wireframes/bands, travelling contour waves, pulley rotation, and scanning cells. Frames remain fixed. Motion Amount is 4 here to make the behaviors easy to compare.</p><button id="motiontoggle">Pause</button><input id="motionscrub" type="range" min="0" max="23" value="0"><br><canvas id="motionplayer" width="960" height="540"></canvas></section>
 <section id="accents"><h2>Accents</h2><img src="accents.png" alt="None, Ink, and Spot Color accents for all ten languages"></section>
 <section id="density"><h2>Visual Density</h2><img src="density.png" alt="Detail levels one, two, and four using identical sparse MIDI"></section>
 <section id="transitions"><h2>Phrase transitions</h2><p>Incoming and outgoing phrases overlap around the boundary at 8 seconds. The timeline can also be scrubbed.</p>
 <label>Style <select id="style"><option value="slide">Slide &amp; Fade</option><option value="scale">Shrink &amp; Grow</option><option value="draw">Retract &amp; Draw</option></select></label><button id="toggle">Pause</button><input id="scrub" type="range" min="0" max="23" value="0"><output id="time"></output><br><canvas id="player" width="640" height="200"></canvas><img src="transitions.png" alt="Four phases of each transition style"></section>
-<section id="panels"><h2>Score Panels</h2><p>Ten fixed panels, each assigned a different language. MIDI onset groups are partitioned round-robin. Visual Density is 2.5.</p>${[1998, 47, 3201].map(seed => `<h3>Layout seed ${seed}</h3><img src="panels-${seed}.png" alt="Score Panels, layout seed ${seed}">`).join('')}</section>
 ${Object.keys(fixtures).map(name => `<section id="${name}"><h2>${name}</h2><img src="${name}.png" alt="All ten languages, ${name} MIDI"></section>`).join('')}
 <script>
 const sprites={}, canvas=document.getElementById('player'),ctx=canvas.getContext('2d'),style=document.getElementById('style'),scrub=document.getElementById('scrub');
@@ -101,5 +123,8 @@ let playing=true,start=performance.now(),current=0;
 document.getElementById('toggle').onclick=()=>{playing=!playing;document.getElementById('toggle').textContent=playing?'Pause':'Play';start=performance.now()-current/24*2200;};
 scrub.oninput=()=>{playing=false;current=Number(scrub.value);document.getElementById('toggle').textContent='Play';};
 function tick(now){if(playing){current=Math.floor(((now-start)%2200)/2200*24);scrub.value=String(current);}const img=sprites[style.value];if(img.complete&&img.naturalWidth){ctx.clearRect(0,0,640,200);ctx.drawImage(img,0,current*200,640,200,0,0,640,200);}document.getElementById('time').textContent=(7.35+current/23*1.3).toFixed(2)+' s';requestAnimationFrame(tick);}requestAnimationFrame(tick);
+const motion=new Image();motion.src='motion.png';const mc=document.getElementById('motionplayer').getContext('2d'),ms=document.getElementById('motionscrub');let mp=true,mt=performance.now(),mf=0;
+document.getElementById('motiontoggle').onclick=()=>{mp=!mp;document.getElementById('motiontoggle').textContent=mp?'Pause':'Play';mt=performance.now()-mf/24*5000;};ms.oninput=()=>{mp=false;mf=Number(ms.value);document.getElementById('motiontoggle').textContent='Play';};
+function motionTick(now){if(mp){mf=Math.floor(((now-mt)%5000)/5000*24);ms.value=String(mf);}if(motion.complete&&motion.naturalWidth){mc.clearRect(0,0,960,540);mc.drawImage(motion,0,mf*540,960,540,0,0,960,540);}requestAnimationFrame(motionTick);}requestAnimationFrame(motionTick);
 </script></html>`);
 console.log(`Review sheets and transition player: ${out}index.html`);

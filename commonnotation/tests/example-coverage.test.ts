@@ -23,7 +23,7 @@ import {
   defaultGlyphs,
   evaluateNotePhase,
   type LayoutNode,
-} from "../src/notation";
+} from "@mvmnt-app/engraving";
 import { labTimeMap } from "../src/example-fixtures";
 const definitions = [
   engraving,
@@ -48,7 +48,7 @@ const resources = () => ({
   sources: [],
   timeSamples: [],
   studies: undefined as ReturnType<typeof buildUtilityStudies> | undefined,
-  layout: undefined as import("../src/notation").ScoreLayout | undefined,
+  layout: undefined as import("@mvmnt-app/engraving").ScoreLayout | undefined,
 });
 function render(
   d: (typeof definitions)[number],

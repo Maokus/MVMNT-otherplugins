@@ -1,0 +1,28 @@
+{
+  "name": "us.maok.tadpoles1",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "mvmnt-plugin dev",
+    "build": "mvmnt-plugin build",
+    "check": "mvmnt-plugin check",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "glyphs": "npm --prefix ../shared/engraving run glyphs",
+    "predev": "mvmnt-engraving-assets",
+    "prebuild": "mvmnt-engraving-assets",
+    "precheck": "mvmnt-engraving-assets"
+  },
+  "dependencies": {
+    "@mvmnt-app/plugin-sdk": "file:../../MVMNT/packages/plugin-sdk",
+    "@mvmnt-app/engraving": "file:../shared/engraving"
+  },
+  "devDependencies": {
+    "@mvmnt-app/plugin-tools": "file:../../MVMNT/packages/plugin-tools",
+    "@napi-rs/canvas": "^1.0.13",
+    "@types/node": "^26.6.5",
+    "typescript": "^5.9.3",
+    "vitest": "^4.1.11"
+  }
+}
